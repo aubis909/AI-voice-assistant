@@ -22,6 +22,16 @@ class STTError(Exception):
     pass
 
 
+_stt_client: httpx.AsyncClient | None = None
+
+
+def _get_stt_client() -> httpx.AsyncClient:
+    global _stt_client
+    if _stt_client is None or _stt_client.is_closed:
+        _stt_client = httpx.AsyncClient(timeout=20.0)
+    return _stt_client
+
+
 async def transcribe_audio(
     audio_bytes: bytes,
     filename: str = "utterance.wav",
@@ -51,13 +61,13 @@ async def transcribe_audio(
     # For Auto-detect and Hinglish, let Whisper auto-detect freely
 
     try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(
-                "https://api.groq.com/openai/v1/audio/transcriptions",
-                headers={"Authorization": f"Bearer {GROQ_API_KEY}"},
-                data=data,
-                files={"file": (filename, audio_bytes, mime_type)},
-            )
+        client = _get_stt_client()
+        resp = await client.post(
+            "https://api.groq.com/openai/v1/audio/transcriptions",
+            headers={"Authorization": f"Bearer {GROQ_API_KEY}"},
+            data=data,
+            files={"file": (filename, audio_bytes, mime_type)},
+        )
     except httpx.TimeoutException:
         raise STTError("Speech-to-text timed out. Please try speaking again.")
     except httpx.RequestError as exc:

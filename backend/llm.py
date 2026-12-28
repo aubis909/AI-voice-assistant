@@ -14,6 +14,16 @@ class LLMError(Exception):
     pass
 
 
+_llm_client: httpx.AsyncClient | None = None
+
+
+def _get_llm_client() -> httpx.AsyncClient:
+    global _llm_client
+    if _llm_client is None or _llm_client.is_closed:
+        _llm_client = httpx.AsyncClient(timeout=25.0)
+    return _llm_client
+
+
 async def _chat_completion(
     messages: List[Dict[str, Any]],
     tools: Optional[List[Dict[str, Any]]] = None,
@@ -34,15 +44,15 @@ async def _chat_completion(
         body["tool_choice"] = "auto"
 
     try:
-        async with httpx.AsyncClient(timeout=25.0) as client:
-            resp = await client.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {GROQ_API_KEY}",
-                    "Content-Type": "application/json",
-                },
-                json=body,
-            )
+        client = _get_llm_client()
+        resp = await client.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {GROQ_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json=body,
+        )
     except httpx.TimeoutException:
         raise LLMError("AI response timed out. Please try again.")
     except httpx.RequestError as exc:
