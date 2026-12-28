@@ -54,7 +54,7 @@ VOICES = [
         "edge_en": "en-US-AvaNeural",
         "edge_en_fallback": "en-IN-NeerjaNeural",
         "edge_hi": "hi-IN-SwaraNeural",
-        "preview_text": "Namaste! Main Kavya bol rahi hoon, Aura Skincare support se. Aaj main aapki kya madad kar sakti hoon?",
+        "preview_text": "Namaste! Main Kavya bol rahi hoon Aura Skincare se. Aaj main aapki kya madad kar sakti hoon?",
     },
 ]
 
