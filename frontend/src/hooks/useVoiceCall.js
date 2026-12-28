@@ -1,0 +1,436 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+// Encode Float32Array chunks into a compact 16kHz mono PCM WAV Blob -> base64
+function encodeWavBase64(chunks, inputSampleRate) {
+  const totalLen = chunks.reduce((acc, c) => acc + c.length, 0);
+  const merged = new Float32Array(totalLen);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.length;
+  }
+
+  // Downsample to 16kHz for fast Whisper upload
+  const targetRate = 16000;
+  const ratio = inputSampleRate / targetRate;
+  const outLen = Math.max(1, Math.floor(merged.length / ratio));
+  const samples = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const idx = Math.min(merged.length - 1, Math.floor(i * ratio));
+    const s = Math.max(-1, Math.min(1, merged[idx]));
+    samples[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+  }
+
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const writeStr = (off, str) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+  };
+
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, targetRate, true);
+  view.setUint32(28, targetRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+
+  let pos = 44;
+  for (let i = 0; i < samples.length; i++, pos += 2) {
+    view.setInt16(pos, samples[i], true);
+  }
+
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
+  const [callActive, setCallActive] = useState(false);
+  const [callId, setCallId] = useState(null);
+  const [status, setStatus] = useState("idle"); // idle | listening | thinking | speaking
+  const [transcript, setTranscript] = useState([]);
+  const [toolEvents, setToolEvents] = useState([]);
+  const [handoff, setHandoff] = useState(null);
+  const [error, setError] = useState(null);
+  const [micLevel, setMicLevel] = useState(0);
+  const [lastCallRecord, setLastCallRecord] = useState(null);
+
+  const wsRef = useRef(null);
+  const audioCtxRef = useRef(null);
+  const streamRef = useRef(null);
+  const processorRef = useRef(null);
+  const currentAudioRef = useRef(null);
+
+  // VAD refs
+  const statusRef = useRef("idle");
+  const isSpeakingUserRef = useRef(false);
+  const speechChunksRef = useRef([]);
+  const preRollChunksRef = useRef([]);
+  const silenceStartRef = useRef(0);
+  const speechStartRef = useRef(0);
+  const bargeInFramesRef = useRef(0);
+  const noiseFloorRef = useRef(0.008);
+  const lastActivityRef = useRef(Date.now());
+  const silenceTimerRef = useRef(null);
+  const autoEndPendingRef = useRef(false);
+
+  const updateStatus = useCallback((next) => {
+    statusRef.current = next;
+    setStatus(next);
+  }, []);
+
+  const stopPlayback = useCallback(() => {
+    if (currentAudioRef.current) {
+      try {
+        currentAudioRef.current.pause();
+        currentAudioRef.current.src = "";
+      } catch (_) {}
+      currentAudioRef.current = null;
+    }
+  }, []);
+
+  const cleanupMedia = useCallback(() => {
+    if (silenceTimerRef.current) {
+      clearInterval(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    stopPlayback();
+    if (processorRef.current) {
+      try {
+        processorRef.current.disconnect();
+      } catch (_) {}
+      processorRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      try {
+        audioCtxRef.current.close();
+      } catch (_) {}
+      audioCtxRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    isSpeakingUserRef.current = false;
+    speechChunksRef.current = [];
+    preRollChunksRef.current = [];
+    setMicLevel(0);
+  }, [stopPlayback]);
+
+  const playAudioBase64 = useCallback(
+    (b64, mimeType, autoEnd = false) => {
+      if (!b64) {
+        updateStatus("listening");
+        return;
+      }
+      stopPlayback();
+      const audio = new Audio(`data:${mimeType};base64,${b64}`);
+      currentAudioRef.current = audio;
+      updateStatus("speaking");
+      bargeInFramesRef.current = 0;
+
+      audio.onended = () => {
+        if (currentAudioRef.current === audio) {
+          currentAudioRef.current = null;
+        }
+        lastActivityRef.current = Date.now();
+        if (autoEnd || autoEndPendingRef.current) {
+          autoEndPendingRef.current = false;
+          cleanupMedia();
+          setCallActive(false);
+          updateStatus("idle");
+        } else if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+          updateStatus("listening");
+        }
+      };
+
+      audio.onerror = () => {
+        currentAudioRef.current = null;
+        setError("Could not play Aria's audio response. Check your browser speaker permissions.");
+        updateStatus("listening");
+      };
+
+      audio.play().catch(() => {
+        setError("Browser blocked audio playback. Click anywhere on the page and try again.");
+        updateStatus("listening");
+      });
+    },
+    [cleanupMedia, stopPlayback, updateStatus]
+  );
+
+  const startCall = useCallback(async () => {
+    setError(null);
+    setTranscript([]);
+    setToolEvents([]);
+    setHandoff(null);
+    setLastCallRecord(null);
+    autoEndPendingRef.current = false;
+
+    // 1. Acquire microphone
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+    } catch (err) {
+      setError(
+        err.name === "NotAllowedError"
+          ? "Microphone access was blocked. Please allow microphone permission in Chrome and click Start Call again."
+          : `Could not access microphone: ${err.message}`
+      );
+      return;
+    }
+
+    streamRef.current = stream;
+
+    // 2. Open WebSocket
+    const proto = window.location.protocol === "https:" ? "wss" : "ws";
+    const wsUrl = `${proto}://${window.location.host}/ws/call`;
+    const ws = new WebSocket(wsUrl);
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      setCallActive(true);
+      updateStatus("thinking");
+      lastActivityRef.current = Date.now();
+
+      // 3. Setup Web Audio API VAD
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      audioCtxRef.current = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      processorRef.current = processor;
+
+      const sampleRate = ctx.sampleRate;
+
+      processor.onaudioprocess = (e) => {
+        const input = e.inputBuffer.getChannelData(0);
+        let sumSq = 0;
+        for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
+        const rms = Math.sqrt(sumSq / input.length);
+        setMicLevel(Math.min(1, rms * 9));
+
+        const now = Date.now();
+        const currentStatus = statusRef.current;
+
+        // Maintain ~300ms pre-roll buffer
+        const frameCopy = new Float32Array(input);
+        preRollChunksRef.current.push(frameCopy);
+        if (preRollChunksRef.current.length > 4) {
+          preRollChunksRef.current.shift();
+        }
+
+        // Gently adapt ambient noise floor when listening & not speaking
+        if (currentStatus === "listening" && !isSpeakingUserRef.current) {
+          noiseFloorRef.current = noiseFloorRef.current * 0.96 + Math.min(rms, 0.03) * 0.04;
+        }
+
+        const speechThreshold = Math.max(0.018, noiseFloorRef.current * 2.5);
+        // Higher threshold + sustained frames while Aria speaks so light background noise doesn't cut her off
+        const bargeInThreshold = Math.max(0.045, noiseFloorRef.current * 4.0);
+
+        if (currentStatus === "speaking") {
+          if (rms > bargeInThreshold) {
+            bargeInFramesRef.current += 1;
+            // ~3 frames of 4096 @ 48kHz ~= 250ms sustained voice
+            if (bargeInFramesRef.current >= 3) {
+              stopPlayback();
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: "interrupt" }));
+              }
+              updateStatus("listening");
+              isSpeakingUserRef.current = true;
+              speechStartRef.current = now;
+              silenceStartRef.current = 0;
+              speechChunksRef.current = [...preRollChunksRef.current];
+              lastActivityRef.current = now;
+              bargeInFramesRef.current = 0;
+            }
+          } else {
+            bargeInFramesRef.current = 0;
+          }
+          return;
+        }
+
+        if (currentStatus !== "listening") return;
+
+        if (rms > speechThreshold) {
+          lastActivityRef.current = now;
+          silenceStartRef.current = 0;
+          if (!isSpeakingUserRef.current) {
+            isSpeakingUserRef.current = true;
+            speechStartRef.current = now;
+            speechChunksRef.current = [...preRollChunksRef.current];
+          } else {
+            speechChunksRef.current.push(frameCopy);
+          }
+        } else if (isSpeakingUserRef.current) {
+          speechChunksRef.current.push(frameCopy);
+          if (!silenceStartRef.current) {
+            silenceStartRef.current = now;
+          } else if (now - silenceStartRef.current > 750) {
+            // End of customer utterance
+            const speechDur = now - speechStartRef.current;
+            const chunks = speechChunksRef.current;
+            isSpeakingUserRef.current = false;
+            speechChunksRef.current = [];
+            silenceStartRef.current = 0;
+
+            if (speechDur >= 320 && ws.readyState === WebSocket.OPEN) {
+              const wavBase64 = encodeWavBase64(chunks, sampleRate);
+              updateStatus("thinking");
+              ws.send(
+                JSON.stringify({
+                  type: "audio",
+                  audio_base64: wavBase64,
+                  mime_type: "audio/wav",
+                })
+              );
+            }
+          }
+        }
+      };
+
+      source.connect(processor);
+      processor.connect(ctx.destination);
+
+      // 4. Silence check-in monitor (every 1s, triggers at 11s idle while listening)
+      silenceTimerRef.current = setInterval(() => {
+        if (
+          statusRef.current === "listening" &&
+          !isSpeakingUserRef.current &&
+          ws.readyState === WebSocket.OPEN &&
+          Date.now() - lastActivityRef.current > 11000
+        ) {
+          lastActivityRef.current = Date.now();
+          ws.send(JSON.stringify({ type: "silence_timeout" }));
+        }
+      }, 1000);
+    };
+
+    ws.onmessage = (evt) => {
+      const msg = JSON.parse(evt.data);
+      if (msg.type === "session_started") {
+        setCallId(msg.call_id);
+      } else if (msg.type === "status") {
+        updateStatus(msg.status);
+        if (msg.status === "listening") {
+          lastActivityRef.current = Date.now();
+        }
+      } else if (msg.type === "transcript") {
+        setTranscript((prev) => [...prev, msg.entry]);
+      } else if (msg.type === "tool_event") {
+        setToolEvents((prev) => [...prev, msg.event]);
+      } else if (msg.type === "orders_updated" && onOrdersUpdated) {
+        onOrdersUpdated(msg.orders);
+      } else if (msg.type === "handoff") {
+        setHandoff(msg.handoff);
+      } else if (msg.type === "audio") {
+        if (msg.auto_end) autoEndPendingRef.current = true;
+        playAudioBase64(msg.audio_base64, msg.mime_type, Boolean(msg.auto_end));
+      } else if (msg.type === "error") {
+        setError(msg.message);
+      } else if (msg.type === "call_ended") {
+        if (msg.call) {
+          setLastCallRecord(msg.call);
+          if (onCallEnded) onCallEnded(msg.call);
+        }
+        if (!autoEndPendingRef.current) {
+          cleanupMedia();
+          setCallActive(false);
+          updateStatus("idle");
+        }
+      }
+    };
+
+    ws.onerror = () => {
+      setError("Lost connection to the voice server. Make sure the backend is running.");
+      cleanupMedia();
+      setCallActive(false);
+      updateStatus("idle");
+    };
+
+    ws.onclose = () => {
+      if (!autoEndPendingRef.current) {
+        cleanupMedia();
+        setCallActive(false);
+        updateStatus("idle");
+      }
+    };
+  }, [cleanupMedia, onCallEnded, onOrdersUpdated, playAudioBase64, stopPlayback, updateStatus]);
+
+  const endCall = useCallback(() => {
+    stopPlayback();
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "end" }));
+      updateStatus("thinking");
+    } else {
+      cleanupMedia();
+      setCallActive(false);
+      updateStatus("idle");
+    }
+  }, [cleanupMedia, stopPlayback, updateStatus]);
+
+  const sendLiveSettings = useCallback((settings) => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "update_settings", settings }));
+    }
+  }, []);
+
+  const sendTextTurn = useCallback(
+    (text) => {
+      if (!text.trim()) return;
+      stopPlayback();
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        lastActivityRef.current = Date.now();
+        updateStatus("thinking");
+        wsRef.current.send(JSON.stringify({ type: "text", text: text.trim() }));
+      }
+    },
+    [stopPlayback, updateStatus]
+  );
+
+  useEffect(() => {
+    return () => {
+      cleanupMedia();
+      if (wsRef.current) {
+        try {
+          wsRef.current.close();
+        } catch (_) {}
+      }
+    };
+  }, [cleanupMedia]);
+
+  return {
+    callActive,
+    callId,
+    status,
+    transcript,
+    toolEvents,
+    handoff,
+    error,
+    setError,
+    micLevel,
+    lastCallRecord,
+    startCall,
+    endCall,
+    sendLiveSettings,
+    sendTextTurn,
+  };
+}
