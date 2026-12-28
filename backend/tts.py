@@ -33,30 +33,39 @@ def _detect_tts_language(text: str, setting_lang: str) -> str:
     return "en-IN"
 
 
+_sarvam_client: httpx.AsyncClient | None = None
+
+
+def _get_sarvam_client() -> httpx.AsyncClient:
+    global _sarvam_client
+    if _sarvam_client is None or _sarvam_client.is_closed:
+        _sarvam_client = httpx.AsyncClient(timeout=20.0)
+    return _sarvam_client
+
+
 async def _sarvam_tts(text: str, voice_id: str, speed: float, language: str) -> Tuple[str, str]:
     voice_cfg = VOICE_MAP.get(voice_id, VOICES[0])
     target_lang = _detect_tts_language(text, language)
     pace = round(max(0.5, min(2.0, float(speed))), 2)
 
     payload = {
-        "inputs": [text[:490]],
+        "text": text[:2400],
         "target_language_code": target_lang,
         "speaker": voice_cfg["sarvam_speaker"],
         "pace": pace,
         "speech_sample_rate": 22050,
-        "enable_preprocessing": True,
         "model": SARVAM_TTS_MODEL,
     }
 
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        resp = await client.post(
-            "https://api.sarvam.ai/text-to-speech",
-            headers={
-                "api-subscription-key": SARVAM_API_KEY,
-                "Content-Type": "application/json",
-            },
-            json=payload,
-        )
+    client = _get_sarvam_client()
+    resp = await client.post(
+        "https://api.sarvam.ai/text-to-speech",
+        headers={
+            "api-subscription-key": SARVAM_API_KEY,
+            "Content-Type": "application/json",
+        },
+        json=payload,
+    )
 
     if resp.status_code >= 400:
         raise TTSError(f"Sarvam TTS error ({resp.status_code}): {resp.text[:200]}")
@@ -117,9 +126,9 @@ async def synthesize_speech(
         try:
             b64, mime = await _sarvam_tts(clean_text, voice_id, speed, language)
             return b64, mime, "sarvam"
-        except Exception:
+        except Exception as exc:
             # Automatic fallback to Edge TTS so calls never hang if Sarvam credits run out
-            pass
+            print(f"[TTS] Sarvam failed, falling back to Edge TTS: {exc}", flush=True)
 
     try:
         b64, mime = await _edge_tts(clean_text, voice_id, speed, language)

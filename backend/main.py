@@ -79,12 +79,19 @@ def _greeting_for_settings(settings: Dict[str, Any]) -> str:
             return "Hi, main Aria hoon Aura Skincare se. Chinta mat kijiye, batayein aaj main aapki kaise madad kar sakti hoon?"
         return "Hi! Main Aria hoon Aura Skincare se. Batayein, aaj main aapki kya help kar sakti hoon?"
 
-    # Auto-detect or English
+    if lang == "English":
+        if tone == "Formal":
+            return "Hello, thank you for calling Aura Skincare support. My name is Aria. How may I assist you today?"
+        if tone == "Empathetic":
+            return "Hi there, I am Aria from Aura Skincare. I am here to help — what can I take care of for you today?"
+        return "Hi! I'm Aria from Aura Skincare. How can I help you today?"
+
+    # Auto-detect: invite the caller to choose English, Hindi, or Hinglish
     if tone == "Formal":
-        return "Hello, thank you for calling Aura Skincare support. My name is Aria. How may I assist you today?"
+        return "Hello, thank you for calling Aura Skincare support. My name is Aria. Would you prefer to speak in English, Hindi, or Hinglish? How may I assist you today?"
     if tone == "Empathetic":
-        return "Hi there, I am Aria from Aura Skincare. I am here to help — what can I take care of for you today?"
-    return "Hi! I'm Aria from Aura Skincare. How can I help you today?"
+        return "Hi there, I am Aria from Aura Skincare. Feel free to speak in English, Hindi, or Hinglish — whichever you prefer. How can I help you today?"
+    return "Hi! I'm Aria from Aura Skincare. Would you prefer to speak in English, Hindi, or Hinglish? How can I help you today?"
 
 
 def _silence_checkin_text(language: str) -> str:

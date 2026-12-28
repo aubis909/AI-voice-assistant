@@ -11,7 +11,7 @@ SARVAM_API_KEY = os.getenv("SARVAM_API_KEY", "").strip()
 
 GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo").strip()
 GROQ_LLM_MODEL = os.getenv("GROQ_LLM_MODEL", "llama-3.3-70b-versatile").strip()
-SARVAM_TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "bulbul:v2").strip()
+SARVAM_TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "bulbul:v3").strip()
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parent / "aura_support.db"))
 PORT = int(os.getenv("PORT", "8000"))
@@ -30,7 +30,7 @@ VOICES = [
         "id": "aria_warm",
         "name": "Aria (Warm)",
         "description": "Warm, approachable Indian English & Hindi voice",
-        "sarvam_speaker": "anushka",
+        "sarvam_speaker": "priya",
         "edge_en": "en-IN-NeerjaExpressiveNeural",
         "edge_en_fallback": "en-IN-NeerjaNeural",
         "edge_hi": "hi-IN-SwaraNeural",
@@ -40,7 +40,7 @@ VOICES = [
         "id": "meera_crisp",
         "name": "Meera (Crisp)",
         "description": "Clear, articulate support voice with a polished cadence",
-        "sarvam_speaker": "manisha",
+        "sarvam_speaker": "shreya",
         "edge_en": "en-IN-NeerjaNeural",
         "edge_en_fallback": "en-GB-SoniaNeural",
         "edge_hi": "hi-IN-SwaraNeural",
@@ -50,7 +50,7 @@ VOICES = [
         "id": "kavya_gentle",
         "name": "Kavya (Gentle)",
         "description": "Calm, reassuring tone ideal for empathetic support",
-        "sarvam_speaker": "vidya",
+        "sarvam_speaker": "kavya",
         "edge_en": "en-US-AvaNeural",
         "edge_en_fallback": "en-IN-NeerjaNeural",
         "edge_hi": "hi-IN-SwaraNeural",
