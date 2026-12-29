@@ -30,9 +30,10 @@ This application is built for two users at **Aura Skincare**:
 During live voice testing in Marathi (with a 50% live sale set in Custom Instructions), I asked Aria for the price of **Hydrating Sunscreen SPF 50**. Because the 6 sample orders lived behind `get_order_details` verification and there was no grounded product catalog in the prompt, Aria **hallucinated a price of ₹799** (instead of ₹499 from `ORD-102`) and then calculated `~₹400` as the 50% sale price.
 
 - **How I fixed it:** Created a dedicated `products` table in `aura_support.db` seeded from the brand's items (stripping the ₹50 shipping charge from sub-₹499 orders like Rose Toner: ₹450 − ₹50 = ₹400), added a Python-computed `discounted_price` column that auto-syncs with Custom Instructions, injected the live catalog into Aria's prompt, and added Policy #8 forbidding invented prices for unlisted products (triggering human handoff instead).
-- **Two other real issues caught in live testing:**
-  1. Sarvam deprecated `bulbul:v2` (HTTP 400) and a silent fallback masked it with robotic Edge TTS voices — caught by listening to voice previews, fixed by upgrading to `bulbul:v3` (`shreya`, `priya`, `simran`) and logging fallback errors visibly.
-  2. `openai/gpt-oss-120b` occasionally spent `max_tokens=350` on internal reasoning, returning an empty spoken reply that triggered the silence check-in — fixed by raising `max_tokens` to `1024` and adding an automatic empty-reply retry.
+- **Other real bugs I caught and solved during live Chrome testing:**
+  1. **TTS deprecation & voice persona mismatch:** Sarvam deprecated `bulbul:v2` (silently falling back to robotic Edge TTS), and Kavya's preview introduced herself as Aria. I upgraded to `bulbul:v3` (`shreya`, `priya`, `simran`), added visible fallback logging, and unified all three female voices as **Aria** (`Natural`, `Warm`, `Calm`) so the persona never conflicts across voice switches.
+  2. **Silent turns & rate-limit recovery:** `openai/gpt-oss-120b` occasionally exhausted `max_tokens=350` on internal reasoning (leaving an empty reply) and hit Groq's `8,000 TPM / 100 RPD` cap during testing. I raised `max_tokens` to `1024` with an empty-reply retry and added a 3-model cooldown fallback (`gpt-oss-120b` → `qwen3.8-27b` → `gpt-oss-20b`) that auto-recovers once the primary quota refills.
+  3. **Live-call UX & layout polish:** Tuned VAD thresholds against background TV noise, added a **Mute** button so multiple open tabs don't hear each other, added **Marathi (`mr-IN`)** support with per-turn language reinforcement, and fixed a CSS Grid overflow (`min-width: 0`) where long post-call JSON records stretched the page wide.
 
 ---
 
