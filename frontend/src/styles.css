@@ -25,6 +25,10 @@
   padding: 0;
 }
 
+html, body {
+  overflow-anchor: none;
+}
+
 body {
   font-family: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   background: var(--bg);
@@ -367,6 +371,7 @@ h1, h2, h3, .serif {
 .transcript-box {
   height: 330px;
   overflow-y: auto;
+  overflow-anchor: none;
   border: 1px solid var(--border);
   border-radius: 11px;
   padding: 14px;

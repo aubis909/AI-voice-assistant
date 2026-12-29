@@ -48,13 +48,13 @@ VOICES = [
     },
     {
         "id": "arjun_calm",
-        "name": "Arjun (Calm)",
-        "description": "Calm, reassuring male Indian English & Hindi voice",
-        "sarvam_speaker": "shubh",
-        "edge_en": "en-IN-PrabhatNeural",
-        "edge_en_fallback": "en-IN-PrabhatNeural",
-        "edge_hi": "hi-IN-MadhurNeural",
-        "preview_text": "Namaste! Main Arjun bol raha hoon Aura Skincare se. Aaj main aapki kya madad kar sakta hoon?",
+        "name": "Aria (Calm)",
+        "description": "Calm, reassuring female Indian English & Hindi voice",
+        "sarvam_speaker": "simran",
+        "edge_en": "en-IN-NeerjaNeural",
+        "edge_en_fallback": "en-US-AvaNeural",
+        "edge_hi": "hi-IN-SwaraNeural",
+        "preview_text": "Namaste! Main Aria bol rahi hoon Aura Skincare se. Aaj main aapki kya madad kar sakti hoon?",
     },
 ]
 
