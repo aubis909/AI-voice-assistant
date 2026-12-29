@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import re
 import time
 from collections import Counter
 from datetime import datetime, timezone
@@ -55,6 +56,32 @@ class VoiceSettingsPayload(BaseModel):
 class VoicePreviewPayload(BaseModel):
     voice_id: str
     speed: float = 1.0
+
+
+def _infer_turn_language(user_text: str, whisper_lang: str) -> str:
+    txt = (user_text or "").strip()
+    low = txt.lower()
+    if re.search(r"[\u0900-\u097F]", txt):
+        return "Hindi"
+    if "hinglish" in low:
+        return "Hinglish"
+    if re.search(r"\bhindi\b", low) and not re.search(r"\benglish\b", low):
+        return "Hindi"
+    if re.search(r"\benglish\b", low) and not re.search(r"\bhindi\b", low):
+        return "English"
+    hinglish_words = {
+        "mera", "meri", "mere", "aap", "aapka", "kya", "kaise", "kab", "karo", "karna",
+        "hai", "hain", "hoon", "nahi", "nahin", "batao", "bataiye", "chahiye", "cancel",
+        "namaste", "haan", "ji", "bhai", "yaar", "theek", "mujhe", "hum", "tum",
+    }
+    words = set(re.findall(r"[a-zA-Z]+", low))
+    if len(words & hinglish_words) >= 2:
+        return "Hinglish"
+    if whisper_lang in ("hi", "hindi", "ur", "urdu"):
+        return "Hindi"
+    if whisper_lang in ("en", "english"):
+        return "English"
+    return ""
 
 
 def _now_ts() -> str:
@@ -337,10 +364,14 @@ async def call_websocket(ws: WebSocket):
     ) -> None:
         try:
             session_state["silence_strikes"] = 0
-            if detected_lang == "hindi" or detected_lang == "hi":
-                session_state["detected_language_label"] = "Hindi"
-            elif voice_settings.get("language") in ("English", "Hindi", "Hinglish"):
+            inferred_lang = _infer_turn_language(user_text, detected_lang)
+            if voice_settings.get("language") in ("English", "Hindi", "Hinglish"):
                 session_state["detected_language_label"] = voice_settings["language"]
+                turn_lang_hint = voice_settings["language"]
+            else:
+                turn_lang_hint = inferred_lang or session_state.get("detected_language_label", "English")
+                if inferred_lang:
+                    session_state["detected_language_label"] = inferred_lang
 
             user_entry = {
                 "role": "customer",
@@ -360,6 +391,7 @@ async def call_websocket(ws: WebSocket):
                 voice_settings=voice_settings,
                 session_state=session_state,
                 on_tool_event=_emit_tool,
+                turn_language_hint=turn_lang_hint,
             )
 
             if side_effects.get("orders_updated"):

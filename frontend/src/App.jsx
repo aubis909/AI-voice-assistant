@@ -72,10 +72,9 @@ export default function App() {
     (key, value) => {
       setSettings((prev) => {
         const next = { ...prev, [key]: value };
-        // Debounce REST save + live WS sync for custom_instructions, immediate for sliders/buttons
+        // Debounce only custom_instructions typing; send sliders/buttons immediately
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-        const delay = key === "custom_instructions" ? 350 : 60;
-        saveTimerRef.current = setTimeout(() => {
+        const sendNow = () => {
           if (voiceCall.callActive) {
             voiceCall.sendLiveSettings(next);
           } else {
@@ -85,7 +84,12 @@ export default function App() {
               body: JSON.stringify(next),
             }).catch(() => {});
           }
-        }, delay);
+        };
+        if (key === "custom_instructions") {
+          saveTimerRef.current = setTimeout(sendNow, 300);
+        } else {
+          sendNow();
+        }
         return next;
       });
     },

@@ -81,8 +81,9 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
   const preRollChunksRef = useRef([]);
   const silenceStartRef = useRef(0);
   const speechStartRef = useRef(0);
+  const speechOnsetFramesRef = useRef(0);
   const bargeInFramesRef = useRef(0);
-  const noiseFloorRef = useRef(0.008);
+  const noiseFloorRef = useRef(0.012);
   const lastActivityRef = useRef(Date.now());
   const silenceTimerRef = useRef(null);
   const autoEndPendingRef = useRef(false);
@@ -264,20 +265,20 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
           preRollChunksRef.current.shift();
         }
 
-        // Gently adapt ambient noise floor when listening & not speaking
+        // Adapt ambient noise floor (handles steady room/TV background up to 0.08 RMS)
         if (currentStatus === "listening" && !isSpeakingUserRef.current) {
-          noiseFloorRef.current = noiseFloorRef.current * 0.96 + Math.min(rms, 0.03) * 0.04;
+          noiseFloorRef.current = noiseFloorRef.current * 0.94 + Math.min(rms, 0.08) * 0.06;
         }
 
-        const speechThreshold = Math.max(0.018, noiseFloorRef.current * 2.5);
-        // Higher threshold + sustained frames while Aria speaks so light background noise doesn't cut her off
-        const bargeInThreshold = Math.max(0.045, noiseFloorRef.current * 4.0);
+        const speechThreshold = Math.max(0.028, noiseFloorRef.current * 2.8);
+        // Higher threshold + sustained frames while Aria speaks so background/TV noise doesn't cut her off
+        const bargeInThreshold = Math.max(0.06, noiseFloorRef.current * 4.5);
 
         if (currentStatus === "speaking") {
           if (rms > bargeInThreshold) {
             bargeInFramesRef.current += 1;
-            // ~3 frames of 4096 @ 48kHz ~= 250ms sustained voice
-            if (bargeInFramesRef.current >= 3) {
+            // ~4 frames of 4096 @ 48kHz ~= 340ms sustained voice
+            if (bargeInFramesRef.current >= 4) {
               stopPlayback();
               if (ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({ type: "interrupt" }));
@@ -302,13 +303,19 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
           lastActivityRef.current = now;
           silenceStartRef.current = 0;
           if (!isSpeakingUserRef.current) {
-            isSpeakingUserRef.current = true;
-            speechStartRef.current = now;
-            speechChunksRef.current = [...preRollChunksRef.current];
+            speechOnsetFramesRef.current += 1;
+            // Require 2 consecutive frames (~170ms) above threshold to ignore brief background spikes
+            if (speechOnsetFramesRef.current >= 2) {
+              isSpeakingUserRef.current = true;
+              speechStartRef.current = now;
+              speechChunksRef.current = [...preRollChunksRef.current];
+              speechOnsetFramesRef.current = 0;
+            }
           } else {
             speechChunksRef.current.push(frameCopy);
           }
         } else if (isSpeakingUserRef.current) {
+          speechOnsetFramesRef.current = 0;
           speechChunksRef.current.push(frameCopy);
           if (!silenceStartRef.current) {
             silenceStartRef.current = now;
@@ -320,7 +327,7 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
             speechChunksRef.current = [];
             silenceStartRef.current = 0;
 
-            if (speechDur >= 320 && ws.readyState === WebSocket.OPEN) {
+            if (speechDur >= 350 && ws.readyState === WebSocket.OPEN) {
               const wavBase64 = encodeWavBase64(chunks, sampleRate);
               updateStatus("thinking");
               ws.send(
@@ -332,6 +339,8 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
               );
             }
           }
+        } else {
+          speechOnsetFramesRef.current = 0;
         }
       };
 

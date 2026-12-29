@@ -75,13 +75,16 @@ async def run_agent_turn(
     voice_settings: Dict[str, Any],
     session_state: Dict[str, Any],
     on_tool_event: Optional[Callable[[Dict[str, Any]], Any]] = None,
+    turn_language_hint: str = "",
 ) -> Tuple[str, Dict[str, Any]]:
     """
     Runs one conversational turn with live voice_settings and tool-calling loop.
     Returns (assistant_reply_text, combined_side_effects).
     """
-    system_prompt = build_system_prompt(voice_settings)
-    max_tokens = 350 if voice_settings.get("reply_length", "Short") == "Short" else 650
+    system_prompt = build_system_prompt(voice_settings, turn_language_hint=turn_language_hint)
+    # Reasoning models (like openai/gpt-oss-120b) count internal reasoning inside max_tokens,
+    # so keep plenty of headroom to ensure the final spoken reply is never empty.
+    max_tokens = 1024 if voice_settings.get("reply_length", "Short") == "Short" else 1536
 
     combined_effects: Dict[str, Any] = {}
     working_messages = [{"role": "system", "content": system_prompt}] + conversation_messages
@@ -100,6 +103,24 @@ async def run_agent_turn(
             reply_text = (choice.get("content") or "").strip()
             # Clean any stray markdown artifacts just in case
             reply_text = re.sub(r"[*_`#]", "", reply_text).strip()
+            if not reply_text:
+                # Retry once without tools so Aria never goes silent if a reasoning model returns empty content
+                retry_data = await _chat_completion(
+                    messages=working_messages
+                    + [
+                        {
+                            "role": "system",
+                            "content": "Respond directly to the customer now in 1-2 short spoken sentences.",
+                        }
+                    ],
+                    tools=None,
+                    temperature=0.35,
+                    max_tokens=1024,
+                )
+                reply_text = (retry_data["choices"][0]["message"].get("content") or "").strip()
+                reply_text = re.sub(r"[*_`#]", "", reply_text).strip()
+            if not reply_text:
+                reply_text = "I'm here and listening. Could you please repeat that so I can help you right away?"
             conversation_messages.append({"role": "assistant", "content": reply_text})
             return reply_text, combined_effects
 

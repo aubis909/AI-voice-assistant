@@ -44,7 +44,10 @@ LENGTH_GUIDANCE = {
 }
 
 
-def build_system_prompt(voice_settings: Dict[str, Any]) -> str:
+def build_system_prompt(
+    voice_settings: Dict[str, Any],
+    turn_language_hint: str = "",
+) -> str:
     tone = voice_settings.get("tone", "Friendly")
     language = voice_settings.get("language", "Auto-detect")
     reply_length = voice_settings.get("reply_length", "Short")
@@ -53,6 +56,13 @@ def build_system_prompt(voice_settings: Dict[str, Any]) -> str:
     tone_block = TONE_GUIDANCE.get(tone, TONE_GUIDANCE["Friendly"])
     lang_block = LANGUAGE_GUIDANCE.get(language, LANGUAGE_GUIDANCE["Auto-detect"])
     len_block = LENGTH_GUIDANCE.get(reply_length, LENGTH_GUIDANCE["Short"])
+
+    turn_lang_override = ""
+    if language == "Auto-detect" and turn_language_hint in ("English", "Hindi", "Hinglish"):
+        turn_lang_override = (
+            f"\n- IMMEDIATE TURN LANGUAGE: The customer's latest message is in {turn_language_hint}. "
+            f"You MUST reply in {turn_language_hint} on THIS VERY TURN (do not stick to an earlier turn's language)."
+        )
 
     custom_block = ""
     if custom_instructions:
@@ -67,9 +77,9 @@ You are speaking on a live voice call. Your replies are converted directly to sp
 
 {AURA_POLICIES}
 
-VOICE STYLE SETTINGS (ACTIVE NOW):
+VOICE STYLE SETTINGS (ACTIVE NOW — APPLY IMMEDIATELY ON THIS NEXT REPLY, OVERRIDING EARLIER TURNS' STYLE):
 - {tone_block}
-- {lang_block}
+- {lang_block}{turn_lang_override}
 - {len_block}
 {custom_block}
 
