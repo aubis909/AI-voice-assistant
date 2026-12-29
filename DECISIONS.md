@@ -10,13 +10,13 @@ This application is built for two users at **Aura Skincare**:
 ## 2. Three Choices Made (and What Was Rejected)
 
 ### Choice 1: Custom WebSocket Pipeline (Groq + Sarvam `bulbul:v3`) over Hosted Platforms & Realtime APIs
-- **Choice:** FastAPI WebSocket backend connecting Groq Whisper (`whisper-large-v3-turbo`) → Groq LLM (`openai/gpt-oss-120b` with an automatic `qwen/qwen3.8-27b` → `openai/gpt-oss-20b` cooldown fallback on `429`) → Sarvam AI `bulbul:v3` TTS (with automatic Edge Neural TTS fallback).
-- **Why:** Gives full control over live mid-call speed (`0.7x–1.3x`), tone, voice switching, and Indian languages (English, Hindi, Hinglish, Marathi), while keeping tool execution and policy guardrails completely transparent in Python.
+- **Choice:** FastAPI WebSocket backend connecting Groq Whisper (`whisper-large-v3-turbo`) → Groq LLM (`openai/gpt-oss-120b` with a self-resetting TPM/RPM cooldown fallback to `qwen/qwen3.8-27b` → `openai/gpt-oss-20b` on `429`) → Sarvam AI `bulbul:v3` TTS (with automatic Edge Neural TTS fallback). Standardized all 3 voice options as distinct female **Aria** variants (`Natural`, `Warm`, `Calm`) and added **Marathi (`mr-IN`)** alongside English, Hindi, and Hinglish.
+- **Why:** Gives full control over live mid-call speed (`0.7x–1.3x`), tone, voice, and language switching without persona/name confusion across voices (I initially tested separate names like Kavya/Meera/Arjun before standardizing on Aria), while keeping tool execution and policy guardrails transparent in Python.
 - **Rejected:** Hosted voice platforms (Vapi/Retell) abstract away the turn loop and make mid-call controls harder to customize; Gemini Live API / OpenAI Realtime API do not offer native `0.7x–1.3x` speaking speed control for Indian voices or require paid credits.
 
-### Choice 2: Browser Web Audio PCM WAV + Adaptive VAD over `MediaRecorder` WebM
-- **Choice:** Capture 16kHz mono PCM WAV directly via Web Audio API with a 300ms pre-roll buffer, an adaptive ambient noise floor (up to `0.08` RMS), sustained-frame onset/barge-in detection (`~170ms` to start listening, `~340ms` at `4.5x` noise floor to interrupt Aria), and a Mute toggle for multi-tab testing.
-- **Why:** Prevents clipped first syllables, avoids false cut-offs from light room noise, and keeps audio clean for Whisper.
+### Choice 2: Browser Web Audio PCM WAV + Adaptive VAD + Mute Toggle over `MediaRecorder` WebM
+- **Choice:** Capture 16kHz mono PCM WAV directly via Web Audio API with a 300ms pre-roll buffer, an adaptive ambient noise floor (raised to `0.08` RMS after background/TV noise testing), sustained-frame onset/barge-in detection (`~170ms` to start listening, `~340ms` at `4.5x` noise floor to interrupt Aria), and a **Mute** button so multiple open tabs don't pick up each other during testing.
+- **Why:** Prevents clipped first syllables, reduces false triggers from room/TV noise, and keeps audio clean for Whisper.
 - **Rejected:** `MediaRecorder` WebM chunking, which frequently produces broken headers when started/stopped per turn and adds container overhead.
 
 ### Choice 3: Code-Enforced Rules + SQLite (`orders`, `products`, `voice_settings`, `calls`) over Prompt-Only Guardrails & MongoDB
@@ -30,10 +30,10 @@ This application is built for two users at **Aura Skincare**:
 During live voice testing in Marathi (with a 50% live sale set in Custom Instructions), I asked Aria for the price of **Hydrating Sunscreen SPF 50**. Because the 6 sample orders lived behind `get_order_details` verification and there was no grounded product catalog in the prompt, Aria **hallucinated a price of ₹799** (instead of ₹499 from `ORD-102`) and then calculated `~₹400` as the 50% sale price.
 
 - **How I fixed it:** Created a dedicated `products` table in `aura_support.db` seeded from the brand's items (stripping the ₹50 shipping charge from sub-₹499 orders like Rose Toner: ₹450 − ₹50 = ₹400), added a Python-computed `discounted_price` column that auto-syncs with Custom Instructions, injected the live catalog into Aria's prompt, and added Policy #8 forbidding invented prices for unlisted products (triggering human handoff instead).
-- **Other real bugs I caught and solved during live Chrome testing:**
-  1. **TTS deprecation & voice persona mismatch:** Sarvam deprecated `bulbul:v2` (silently falling back to robotic Edge TTS), and Kavya's preview introduced herself as Aria. I upgraded to `bulbul:v3` (`shreya`, `priya`, `simran`), added visible fallback logging, and unified all three female voices as **Aria** (`Natural`, `Warm`, `Calm`) so the persona never conflicts across voice switches.
-  2. **Silent turns & rate-limit recovery:** `openai/gpt-oss-120b` occasionally exhausted `max_tokens=350` on internal reasoning (leaving an empty reply) and hit Groq's `8,000 TPM / 100 RPD` cap during testing. I raised `max_tokens` to `1024` with an empty-reply retry and added a 3-model cooldown fallback (`gpt-oss-120b` → `qwen3.8-27b` → `gpt-oss-20b`) that auto-recovers once the primary quota refills.
-  3. **Live-call UX & layout polish:** Tuned VAD thresholds against background TV noise, added a **Mute** button so multiple open tabs don't hear each other, added **Marathi (`mr-IN`)** support with per-turn language reinforcement, and fixed a CSS Grid overflow (`min-width: 0`) where long post-call JSON records stretched the page wide.
+- **Other real issues caught in live testing:**
+  1. Sarvam deprecated `bulbul:v2` (HTTP 400) and a silent fallback masked it with robotic Edge TTS voices that mispronounced "Aura Skincare" and "Kavya/Aria" — caught by listening to voice previews, fixed by upgrading to `bulbul:v3` (`shreya`, `priya`, `simran`) and logging fallback errors visibly.
+  2. `openai/gpt-oss-120b` occasionally spent `max_tokens=350` on internal reasoning, returning an empty spoken reply that triggered the silence check-in — fixed by raising `max_tokens` to `1024` and adding an automatic empty-reply retry.
+  3. Post-call structured JSON records stretched `.split-grid` horizontally off-screen after a call ended — fixed with `minmax(0, ...)` grid tracks, `min-width: 0`, and `white-space: pre-wrap` on `.json-box`.
 
 ---
 
