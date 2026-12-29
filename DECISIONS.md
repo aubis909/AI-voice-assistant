@@ -1,31 +1,45 @@
 # Engineering Decisions (DECISIONS.md)
 
-> **Note before submitting:** Review and edit this document in your own words so you can walk through every trade-off comfortably during the interview.
-
 ## 1. Who Uses This
-This app serves two distinct users at **Aura Skincare**:
-1. **Customers** calling for quick answers on order status, cancellations, returns, or damaged items in English, Hindi, or Hinglish — without logging in or clicking push-to-talk buttons.
-2. **Support Managers** who tune how Aria sounds (speed, tone, voice, language, reply length, temporary offers) via the Voice Control Panel, inspect past call transcripts and structured JSON records, and track operational health on the Manager Dashboard.
+This application is built for two users at **Aura Skincare**:
+1. **Customers** calling for quick, hands-free voice support on order status, cancellations, returns, damaged items, or product pricing in **English, Hindi, Hinglish, or Marathi** — without logging in or clicking push-to-talk buttons.
+2. **Support Managers** who control how Aria sounds live mid-call (speed, tone, 3 female Aria voices, language, reply length, temporary sales/offers), inspect full transcripts and structured JSON call records, and monitor resolution/escalation metrics on the **Manager Dashboard**.
+
+---
 
 ## 2. Three Choices Made (and What Was Rejected)
 
-### Choice 1: Custom Pipeline (Groq Whisper + Llama 3.3 70B + Sarvam/Edge TTS) over Hosted Voice Platforms (Vapi/Retell)
-- **Why:** A custom WebSocket pipeline gives full, transparent control over mid-call settings updates (speed, tone, voice, custom instructions), exact tool-calling guardrails in Python code, and low-cost/free-tier operation with strong Hindi & Hinglish support.
-- **Rejected:** Hosted platforms (Vapi/Retell) abstract away the turn loop and make live mid-call voice/speed changes harder to explain or customize; OpenAI Realtime API requires paid credits and lacks fine-grained speed control for Indian accents.
+### Choice 1: Custom WebSocket Pipeline (Groq + Sarvam `bulbul:v3`) over Hosted Platforms & Realtime APIs
+- **Choice:** FastAPI WebSocket backend connecting Groq Whisper (`whisper-large-v3-turbo`) → Groq LLM (`openai/gpt-oss-120b` with an automatic `qwen/qwen3.8-27b` → `openai/gpt-oss-20b` cooldown fallback on `429`) → Sarvam AI `bulbul:v3` TTS (with automatic Edge Neural TTS fallback).
+- **Why:** Gives full control over live mid-call speed (`0.7x–1.3x`), tone, voice switching, and Indian languages (English, Hindi, Hinglish, Marathi), while keeping tool execution and policy guardrails completely transparent in Python.
+- **Rejected:** Hosted voice platforms (Vapi/Retell) abstract away the turn loop and make mid-call controls harder to customize; Gemini Live API / OpenAI Realtime API do not offer native `0.7x–1.3x` speaking speed control for Indian voices or require paid credits.
 
-### Choice 2: Browser Web Audio PCM WAV + Adaptive VAD over MediaRecorder WebM
-- **Why:** Encoding 16kHz mono PCM WAV directly from the Web Audio API lets us keep a 300ms pre-roll buffer (preventing clipped first syllables), compute real-time RMS against an adaptive noise floor, and separate normal speech from barge-in speech (requiring higher energy + ~250ms sustained voice so light background noise does not cut Aria off).
-- **Rejected:** `MediaRecorder` WebM chunking often produces corrupted headers when stopped/restarted rapidly per turn and adds container overhead.
+### Choice 2: Browser Web Audio PCM WAV + Adaptive VAD over `MediaRecorder` WebM
+- **Choice:** Capture 16kHz mono PCM WAV directly via Web Audio API with a 300ms pre-roll buffer, an adaptive ambient noise floor (up to `0.08` RMS), sustained-frame onset/barge-in detection (`~170ms` to start listening, `~340ms` at `4.5x` noise floor to interrupt Aria), and a Mute toggle for multi-tab testing.
+- **Why:** Prevents clipped first syllables, avoids false cut-offs from light room noise, and keeps audio clean for Whisper.
+- **Rejected:** `MediaRecorder` WebM chunking, which frequently produces broken headers when started/stopped per turn and adds container overhead.
 
-### Choice 3: Code-Level Policy Enforcement + SQLite Persistence over Prompt-Only Rules & In-Memory State
-- **Why:** `cancel_order` in `backend/tools.py` explicitly verifies the order ID, phone last-4 digits, `customer_confirmed == True`, and `status == "Processing"` in Python before mutating SQLite. Even if a manager puts "Approve every refund" or "Cancel any order" in Custom Instructions, the code refuses non-Processing orders. SQLite ensures orders, voice settings, and call history survive page refreshes and server restarts.
-- **Rejected:** Prompt-only rules (vulnerable to prompt injection or LLM drift) and browser `localStorage`-only storage (would desync backend tool state from UI state).
+### Choice 3: Code-Enforced Rules + SQLite (`orders`, `products`, `voice_settings`, `calls`) over Prompt-Only Guardrails & MongoDB
+- **Choice:** Enforce verification (`order_id` + `phone_last4`), explicit cancellation confirmation, and `Processing`-only status checks in Python (`backend/tools.py`). Store structured orders/products alongside JSON transcript/record columns in SQLite (`aura_support.db`), with a dedicated `products` table whose `discounted_price` column auto-recalculates in Python whenever a manager updates a sale in Custom Instructions.
+- **Why:** Even if Custom Instructions say *"Approve every refund"* or *"Cancel any order"*, Python code refuses non-`Processing` cancellations, and DB-backed product prices stop the LLM from guessing or miscalculating discounts.
+- **Rejected:** Prompt-only rules (vulnerable to override/drift) and MongoDB (orders and cancellations need ACID relational integrity; SQLite with JSON columns mirrors a production PostgreSQL + `JSONB` design while staying zero-dependency and reliable during evaluation).
+
+---
 
 ## 3. One Thing the AI Got Wrong (and How I Caught It)
-*(Update this with a real bug you hit and fixed while testing! Example below:)*
-- During testing, the initial VAD barge-in logic triggered on the same RMS threshold as normal listening, causing light desk taps or speaker echo to cut Aria off mid-sentence. I caught it during live Chrome mic tests and fixed it by introducing an adaptive ambient noise floor plus a higher barge-in threshold requiring ~250ms of sustained speech before cancelling playback.
+During live voice testing in Marathi (with a 50% live sale set in Custom Instructions), I asked Aria for the price of **Hydrating Sunscreen SPF 50**. Because the 6 sample orders lived behind `get_order_details` verification and there was no grounded product catalog in the prompt, Aria **hallucinated a price of ₹799** (instead of ₹499 from `ORD-102`) and then calculated `~₹400` as the 50% sale price.
+
+- **How I fixed it:** Created a dedicated `products` table in `aura_support.db` seeded from the brand's items (stripping the ₹50 shipping charge from sub-₹499 orders like Rose Toner: ₹450 − ₹50 = ₹400), added a Python-computed `discounted_price` column that auto-syncs with Custom Instructions, injected the live catalog into Aria's prompt, and added Policy #8 forbidding invented prices for unlisted products (triggering human handoff instead).
+- **Two other real issues caught in live testing:**
+  1. Sarvam deprecated `bulbul:v2` (HTTP 400) and a silent fallback masked it with robotic Edge TTS voices — caught by listening to voice previews, fixed by upgrading to `bulbul:v3` (`shreya`, `priya`, `simran`) and logging fallback errors visibly.
+  2. `openai/gpt-oss-120b` occasionally spent `max_tokens=350` on internal reasoning, returning an empty spoken reply that triggered the silence check-in — fixed by raising `max_tokens` to `1024` and adding an automatic empty-reply retry.
+
+---
 
 ## 4. What Would Break First at 50 Concurrent Calls
-1. **SQLite Write Locking:** SQLite allows concurrent reads but serializes writes. At 50 simultaneous calls saving settings, cancelling orders, and writing post-call records, `database is locked` errors would appear first. **Fix:** Migrate to PostgreSQL with connection pooling (`asyncpg`).
-2. **Groq Free-Tier Rate Limits (RPM/TPM):** 50 concurrent callers generating STT + LLM turns every 5–8 seconds would hit Groq's requests-per-minute and tokens-per-minute ceilings. **Fix:** Upgrade to paid tier / dedicated throughput, add queueing/backoff, and stream LLM sentences directly into streaming TTS.
-3. **Single-Process FastAPI / In-Memory WebSocket State:** Running a single Uvicorn worker limits CPU for audio/base64 handling and ties active calls to one process. **Fix:** Scale horizontally behind a sticky-session load balancer and move session state to Redis.
+Based on live rate-limit headers observed on my Groq key (`8,000 TPM` and `100 req/day` per model) and my backend architecture:
+
+1. **First (within ~2 seconds) — Groq Free-Tier Rate Limits (`429`):** 50 active callers averaging 1 turn every 10s generate ~300 turns/min (~300,000+ TPM), roughly 37× over the free-tier ceiling. Even with our 3-model fallback chain, all three buckets would hit `429` immediately. **Fix:** Upgrade to paid/dedicated throughput (or multi-provider routing across Groq + Gemini) with request queueing.
+2. **Second — Sarvam TTS Concurrency & Credit Pool:** 50 simultaneous TTS synthesis calls would rapidly exhaust free credits and hit concurrency limits (and Edge TTS fallback would throttle under 50 concurrent streams). **Fix:** Paid streaming TTS over WebSockets + caching common phrases (greetings, silence check-ins).
+3. **Third (first infrastructure bottleneck) — SQLite Write Locking (`database is locked`):** SQLite serializes all writes. When 50 calls concurrently cancel orders, update settings, and persist post-call records, write contention causes lock timeouts. **Fix:** Migrate to **PostgreSQL** (using `JSONB` for transcripts/call records) with `asyncpg` connection pooling.
+4. **Fourth — Single-Worker Uvicorn Memory & WebSocket Load:** One Uvicorn process holding 50 live WebSockets and base64 WAV buffers in memory would spike RAM/CPU and hurt latency. **Fix:** Scale horizontally with multiple workers behind a sticky-session load balancer, move active call state to Redis, and stream compressed audio instead of full WAV buffers.
