@@ -153,8 +153,10 @@ async def run_agent_turn(
         lang_reminder = "Reply STRICTLY in natural Hindi (हिन्दी) — NOT English or Marathi."
     elif target_lang == "Hinglish":
         lang_reminder = "Reply STRICTLY in natural Hinglish (Roman script Hindi-English mix)."
-    elif target_lang == "English":
+    elif target_lang == "English" and active_lang == "English":
         lang_reminder = "Reply STRICTLY in natural English."
+    elif target_lang == "English":
+        lang_reminder = "Match the customer's language (English if they spoke English, or Hindi/Hinglish/Marathi if they spoke an Indian language)."
     else:
         lang_reminder = ""
 

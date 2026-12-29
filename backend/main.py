@@ -84,14 +84,15 @@ def _infer_turn_language(user_text: str, whisper_lang: str) -> str:
     marathi_roman = {
         "maza", "mazha", "majha", "majhi", "tumhi", "tumcha", "aahe", "ahe", "nahi",
         "kasa", "kashi", "kay", "kuthe", "kadhi", "namaskar", "sanga", "madat", "mala",
+        "bhetel", "milel", "milnar", "ka", "ho", "nako",
     }
     hinglish_words = {
         "mera", "meri", "mere", "aap", "aapka", "kya", "kaise", "kab", "karo", "karna",
         "hai", "hain", "hoon", "nahi", "nahin", "batao", "bataiye", "chahiye", "cancel",
-        "namaste", "haan", "ji", "bhai", "yaar", "theek", "mujhe", "hum", "tum",
+        "namaste", "haan", "ji", "bhai", "yaar", "theek", "mujhe", "hum", "tum", "acha", "accha",
     }
     words = set(re.findall(r"[a-zA-Z]+", low))
-    if len(words & marathi_roman) >= 2:
+    if "ma la" in low or len(words & marathi_roman) >= 2:
         return "Marathi"
     if len(words & hinglish_words) >= 2:
         return "Hinglish"
