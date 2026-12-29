@@ -19,11 +19,12 @@ export default function CallHistory({ calls, selectedCallId, onSelectCall }) {
   return (
     <div className="history-grid">
       {/* Left List */}
-      <div className="card" style={{ padding: 14 }}>
-        <h3 className="card-title" style={{ marginBottom: 12, fontSize: 16 }}>
+      <div className="card history-list-card">
+        <h3 className="card-title history-list-header" style={{ fontSize: 16 }}>
           Past Calls ({calls.length})
         </h3>
-        {calls.map((c) => {
+        <div className="history-list-scroll">
+          {calls.map((c) => {
           const rec = c.record || {};
           const active = selectedCall && selectedCall.call_id === c.call_id;
           return (
@@ -48,11 +49,12 @@ export default function CallHistory({ calls, selectedCallId, onSelectCall }) {
             </div>
           );
         })}
+        </div>
       </div>
 
       {/* Right Detail */}
       {selectedCall && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <div className="history-detail-scroll">
           <div className="card">
             <div className="card-header">
               <div>
