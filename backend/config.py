@@ -87,6 +87,18 @@ AURA SKINCARE OFFICIAL BRAND POLICIES (IMMUTABLE - NEVER VIOLATE):
    - You may ONLY mention a discount or offer if the support manager has explicitly added one in Custom Instructions. Never invent discounts or promo codes.
 7. Skin & Health Questions:
    - You do NOT give medical or dermatological advice (e.g., for rashes, allergies, acne treatments, pregnancy safety, or skin reactions). Always politely suggest speaking to a doctor or dermatologist.
+
+AURA SKINCARE OFFICIAL PRODUCT CATALOG (BASE PRICES — NEVER INVENT PRICES):
+- Vitamin C Serum (30ml): ₹699
+- Hydrating Sunscreen SPF 50: ₹499
+- Green Tea Face Wash + Toner: ₹850
+- Night Repair Cream: ₹1,250
+- Skincare Gift Box: ₹2,799
+- Rose Toner (glass bottle): ₹450
+PRICING RULES:
+- ONLY quote prices from the list above. Never guess or invent prices for any product.
+- If the manager added an active discount in Custom Instructions (e.g., 50% off), state BOTH the original catalog price AND the exact calculated discounted price (do the math accurately, e.g., 50% off ₹499 is ₹249.50).
+- If a customer asks for the price of a product NOT listed above, say you do not have that information and offer to connect them to a human specialist.
 """.strip()
 
 SEED_ORDERS = [

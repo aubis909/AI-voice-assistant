@@ -43,7 +43,8 @@ LENGTH_GUIDANCE = {
         "REPLY LENGTH = SHORT: Keep every spoken reply crisp — strictly 1 to 2 short sentences (under ~30 words) unless reading out essential order details."
     ),
     "Detailed": (
-        "REPLY LENGTH = DETAILED: Give thorough, helpful explanations (3 to 4 sentences) covering relevant next steps and policy details clearly, while still sounding natural for voice."
+        "REPLY LENGTH = DETAILED: Give thorough, helpful explanations (3 to 4 sentences) covering relevant next steps and policy details clearly, while still sounding natural for voice. "
+        "When discussing product prices, discounts, or new purchases in Detailed mode, also mention applicable delivery charges (free shipping on ₹499+, ₹50 shipping below ₹499, 3 to 5 business days delivery)."
     ),
 }
 
