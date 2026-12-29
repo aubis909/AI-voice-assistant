@@ -1,6 +1,6 @@
 # Aria — Aura Skincare AI Voice Agent & Control Panel
 
-Browser-based real-time voice support agent (**Aria**) for **Aura Skincare**, built with **React (Vite) + FastAPI + WebSockets**, powered by **Groq** (Whisper STT + Llama 3.3 70B LLM) and **Sarvam AI / Edge Neural TTS**, with SQLite persistence.
+Browser-based real-time voice support agent (**Aria**) for **Aura Skincare**, built with **React (Vite) + FastAPI + WebSockets**, powered by **Groq** (Whisper STT + `openai/gpt-oss-120b` LLM with automatic `qwen/qwen3.8-27b` → `openai/gpt-oss-20b` cooldown fallback) and **Sarvam AI `bulbul:v3` / Edge Neural TTS**, with SQLite persistence.
 
 ## Architecture
 
@@ -8,20 +8,21 @@ Browser-based real-time voice support agent (**Aria**) for **Aura Skincare**, bu
 Browser (Chrome)                                   FastAPI Backend (Python)
 ┌──────────────────────────────────┐               ┌────────────────────────────────────────┐
 │ Web Audio API Mic + Adaptive VAD │  WS /ws/call  │ STT: Groq whisper-large-v3-turbo       │
-│ (Barge-in + Silence Check-in)    │ ────────────▶ │ LLM: Groq llama-3.3-70b-versatile      │
-│                                  │               │      ├── get_order_details (verified)  │
-│ Voice Control Panel (Live Sync)  │ ────────────▶ │      ├── cancel_order (code-enforced)  │
-│ (Speed, Tone, Voice, Lang, etc.) │               │      └── transfer_to_human (handoff)   │
-│                                  │  Base64 Audio │ TTS: Sarvam bulbul:v2 (Edge fallback)  │
-│ Audio Player + Live Transcript   │ ◀──────────── │                                        │
-└──────────────────────────────────┘               │ SQLite: orders, voice_settings, calls  │
+│ (ZCR Barge-in + Mute + Check-in) │ ────────────▶ │ LLM: Groq openai/gpt-oss-120b          │
+│                                  │               │      (auto-fallback: qwen3.8 -> 20b)   │
+│ Voice Control Panel (Live Sync)  │ ────────────▶ │      ├── get_order_details (verified)  │
+│ (Speed, Tone, 3 Voices, 4 Langs) │               │      ├── cancel_order (code-enforced)  │
+│                                  │  Base64 MP3   │      └── transfer_to_human (handoff)   │
+│ Live Word-Synced Audio + Chat    │ ◀──────────── │ TTS: Sarvam bulbul:v3 (Edge fallback)  │
+└──────────────────────────────────┘               │ SQLite: orders, products, settings,    │
+                                                   │         calls                          │
                                                    └────────────────────────────────────────┘
 ```
 
 ## Key Features
-- **Natural Real-Time Voice Calls:** Hands-free Web Audio VAD with 300ms pre-roll, barge-in interruption (with noise-floor protection so light background noise does not cut Aria off), silence check-in & polite auto-hangup, and English / Hindi / Hinglish support.
-- **Live Voice Control Panel:** Speaking speed (`0.7x–1.3x`), Tone (`Friendly`, `Formal`, `Empathetic`), 3 Voices with live **Preview**, Language (`Auto-detect`, `English`, `Hindi`, `Hinglish`), Reply length (`Short`/`Detailed`), and Custom Instructions — all apply **live mid-call** from Aria's next reply, persist across refreshes, and never override brand policies.
-- **Guardrails & Code-Enforced Tools:** Strict caller verification (`order_id` + last 4 digits of phone), explicit confirmation before cancelling, and Python-enforced `Processing`-only cancellation rules in `backend/tools.py`.
+- **Natural Real-Time Voice Calls:** Hands-free Web Audio VAD with 300ms pre-roll, voiced-speech ZCR barge-in (stops Aria mid-sentence and marks the exact `— [interrupted]` cutoff in live word-synced text), Mute toggle, silence check-in & polite auto-hangup, and **English / Hindi / Hinglish / Marathi** support.
+- **Live Voice Control Panel:** Speaking speed (`0.7x–1.3x`, live playbackRate + TTS pace), Tone (`Friendly`, `Formal`, `Empathetic`), 3 female Aria Voices (`Natural`, `Warm`, `Calm`) with live **Preview**, Language (`Auto-detect`, `English`, `Hindi`, `Hinglish`, `Marathi`), Reply length (`Short`/`Detailed`), and Custom Instructions — all apply **live mid-call**, persist across refreshes, and never override brand policies.
+- **Guardrails, Product Catalog & Code-Enforced Tools:** Strict caller verification (`order_id` + last 4 digits of phone), explicit confirmation before cancelling, Python-enforced `Processing`-only cancellation rules in `backend/tools.py`, and a live SQLite `products` table (auto-syncing `discounted_price` from Custom Instructions) to prevent price hallucination.
 - **Call Records & History:** Full timestamped transcripts, per-reply latency, executed tool logs, and structured JSON call records persisted in SQLite.
 - **Make It Your Own — Option A (Manager Dashboard):**
   I chose the **Manager Dashboard** because it directly serves the second persona in the brief — the support manager at Aura Skincare. After configuring Aria's voice and policies, a manager needs an at-a-glance operational view of call volume, autonomous resolution rate, average latency, top customer intents, and a prioritized queue of escalated/frustrated calls needing human follow-up.

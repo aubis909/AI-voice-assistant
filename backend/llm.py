@@ -184,14 +184,10 @@ async def run_agent_turn(
             reply_text = re.sub(r"[*_`#]", "", reply_text).strip()
             if not reply_text:
                 # Retry once without tools so Aria never goes silent if a reasoning model returns empty content
+                retry_msgs = [dict(m) for m in working_messages]
+                retry_msgs[0]["content"] += "\nRespond directly to the customer now in 1-2 short spoken sentences."
                 retry_data = await _chat_completion(
-                    messages=working_messages
-                    + [
-                        {
-                            "role": "system",
-                            "content": "Respond directly to the customer now in 1-2 short spoken sentences.",
-                        }
-                    ],
+                    messages=retry_msgs,
                     tools=None,
                     temperature=0.35,
                     max_tokens=1024,
@@ -288,7 +284,7 @@ async def generate_call_record(
                 {"role": "user", "content": prompt},
             ],
             temperature=0.1,
-            max_tokens=350,
+            max_tokens=1024,
         )
         raw = (data["choices"][0]["message"].get("content") or "").strip()
         raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
