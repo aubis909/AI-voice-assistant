@@ -89,6 +89,28 @@ async def run_agent_turn(
     combined_effects: Dict[str, Any] = {}
     working_messages = [{"role": "system", "content": system_prompt}] + conversation_messages
 
+    # Reinforce active language & tone right after conversation history to overcome prior-turn inertia
+    active_lang = voice_settings.get("language", "Auto-detect")
+    target_lang = active_lang if active_lang in ("English", "Hindi", "Hinglish", "Marathi") else turn_language_hint
+    if target_lang == "Marathi":
+        lang_reminder = "Reply STRICTLY in natural Marathi (मराठी, using Marathi grammar like आहे/तुम्ही/तुमचा/करा) — NOT Hindi — even if earlier turns or the customer spoke Hindi or English."
+    elif target_lang == "Hindi":
+        lang_reminder = "Reply STRICTLY in natural Hindi (हिन्दी) — NOT English or Marathi."
+    elif target_lang == "Hinglish":
+        lang_reminder = "Reply STRICTLY in natural Hinglish (Roman script Hindi-English mix)."
+    elif target_lang == "English":
+        lang_reminder = "Reply STRICTLY in natural English."
+    else:
+        lang_reminder = ""
+
+    if lang_reminder:
+        working_messages.append(
+            {
+                "role": "system",
+                "content": f"LIVE CONTROL REMINDER FOR THIS REPLY: {lang_reminder} Tone={voice_settings.get('tone', 'Friendly')}, ReplyLength={voice_settings.get('reply_length', 'Short')}.",
+            }
+        )
+
     for _ in range(4):
         data = await _chat_completion(
             messages=working_messages,
