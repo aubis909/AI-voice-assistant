@@ -64,6 +64,7 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
   const [handoff, setHandoff] = useState(null);
   const [error, setError] = useState(null);
   const [micLevel, setMicLevel] = useState(0);
+  const [isMuted, setIsMuted] = useState(false);
   const [lastCallRecord, setLastCallRecord] = useState(null);
 
   const wsRef = useRef(null);
@@ -74,6 +75,7 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
 
   // VAD refs
   const statusRef = useRef("idle");
+  const mutedRef = useRef(false);
   const isSpeakingUserRef = useRef(false);
   const speechChunksRef = useRef([]);
   const preRollChunksRef = useRef([]);
@@ -125,8 +127,30 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
     isSpeakingUserRef.current = false;
     speechChunksRef.current = [];
     preRollChunksRef.current = [];
+    mutedRef.current = false;
+    setIsMuted(false);
     setMicLevel(0);
   }, [stopPlayback]);
+
+  const toggleMute = useCallback(() => {
+    const next = !mutedRef.current;
+    mutedRef.current = next;
+    setIsMuted(next);
+    if (streamRef.current) {
+      streamRef.current.getAudioTracks().forEach((t) => {
+        t.enabled = !next;
+      });
+    }
+    if (next) {
+      isSpeakingUserRef.current = false;
+      speechChunksRef.current = [];
+      silenceStartRef.current = 0;
+      bargeInFramesRef.current = 0;
+      setMicLevel(0);
+    } else {
+      lastActivityRef.current = Date.now();
+    }
+  }, []);
 
   const playAudioBase64 = useCallback(
     (b64, mimeType, autoEnd = false) => {
@@ -220,6 +244,10 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
       const sampleRate = ctx.sampleRate;
 
       processor.onaudioprocess = (e) => {
+        if (mutedRef.current) {
+          setMicLevel(0);
+          return;
+        }
         const input = e.inputBuffer.getChannelData(0);
         let sumSq = 0;
         for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
@@ -313,6 +341,7 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
       // 4. Silence check-in monitor (every 1s, triggers at 11s idle while listening)
       silenceTimerRef.current = setInterval(() => {
         if (
+          !mutedRef.current &&
           statusRef.current === "listening" &&
           !isSpeakingUserRef.current &&
           ws.readyState === WebSocket.OPEN &&
@@ -427,6 +456,8 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
     error,
     setError,
     micLevel,
+    isMuted,
+    toggleMute,
     lastCallRecord,
     startCall,
     endCall,

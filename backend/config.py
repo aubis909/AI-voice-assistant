@@ -10,7 +10,7 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY", "").strip()
 
 GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo").strip()
-GROQ_LLM_MODEL = os.getenv("GROQ_LLM_MODEL", "llama-3.3-70b-versatile").strip()
+GROQ_LLM_MODEL = os.getenv("GROQ_LLM_MODEL", "openai/gpt-oss-120b").strip()
 SARVAM_TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "bulbul:v3").strip()
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parent / "aura_support.db"))
@@ -28,23 +28,23 @@ DEFAULT_VOICE_SETTINGS = {
 VOICES = [
     {
         "id": "aria_warm",
-        "name": "Aria (Warm)",
-        "description": "Warm, approachable Indian English & Hindi voice",
-        "sarvam_speaker": "priya",
+        "name": "Aria (Natural)",
+        "description": "Natural, crisp Indian English & Hindi voice (default)",
+        "sarvam_speaker": "shreya",
         "edge_en": "en-IN-NeerjaExpressiveNeural",
         "edge_en_fallback": "en-IN-NeerjaNeural",
         "edge_hi": "hi-IN-SwaraNeural",
-        "preview_text": "Hi! I am Aria from Aura Skincare. How can I help you with your order today?",
+        "preview_text": "Hi! I'm Aria from Aura Skincare. How can I help you with your order today?",
     },
     {
         "id": "meera_crisp",
-        "name": "Meera (Crisp)",
-        "description": "Clear, articulate support voice with a polished cadence",
-        "sarvam_speaker": "shreya",
+        "name": "Aria (Warm)",
+        "description": "Warm, approachable Indian English & Hindi voice",
+        "sarvam_speaker": "priya",
         "edge_en": "en-IN-NeerjaNeural",
         "edge_en_fallback": "en-GB-SoniaNeural",
         "edge_hi": "hi-IN-SwaraNeural",
-        "preview_text": "Hello, I'm Meera from Aura Skincare support. Share your order ID and I will check it right away.",
+        "preview_text": "Hello, I'm Aria from Aura Skincare support. Share your order ID and I will check it right away.",
     },
     {
         "id": "arjun_calm",

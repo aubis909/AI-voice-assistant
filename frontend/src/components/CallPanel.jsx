@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Mic,
+  MicOff,
   Phone,
   PhoneOff,
   RotateCcw,
@@ -22,20 +23,25 @@ export default function CallPanel({
   handoff,
   error,
   micLevel,
+  isMuted,
   lastCallRecord,
   orders,
   onStartCall,
   onEndCall,
+  onToggleMute,
   onSendText,
   onResetOrders,
   onInspectCall,
 }) {
   const [typedText, setTypedText] = useState("");
   const [resetting, setResetting] = useState(false);
-  const bottomRef = useRef(null);
+  const transcriptBoxRef = useRef(null);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    const el = transcriptBoxRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [transcript]);
 
   const handleSendText = (e) => {
@@ -90,11 +96,11 @@ export default function CallPanel({
         <div className="call-stage">
           <div className="orb-wrap">
             <div className={`status-orb ${status}`}>
-              {status === "speaking" ? <Volume2 size={24} /> : <Mic size={24} />}
+              {isMuted ? <MicOff size={24} /> : status === "speaking" ? <Volume2 size={24} /> : <Mic size={24} />}
             </div>
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span className={`status-badge ${status}`}>{statusLabel}</span>
+                <span className={`status-badge ${status}`}>{isMuted && callActive ? "Muted" : statusLabel}</span>
               </div>
               <div className="mic-meter" title="Live microphone level">
                 <div
@@ -103,7 +109,9 @@ export default function CallPanel({
                 />
               </div>
               <p className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>
-                {status === "speaking"
+                {isMuted && callActive
+                  ? "Microphone muted — click Unmute to speak"
+                  : status === "speaking"
                   ? "Speak clearly to interrupt Aria"
                   : status === "listening"
                   ? "Mic live — speak when ready"
@@ -120,15 +128,25 @@ export default function CallPanel({
                 <Phone size={16} /> Start Call
               </button>
             ) : (
-              <button className="btn btn-danger" onClick={onEndCall}>
-                <PhoneOff size={16} /> End Call
-              </button>
+              <>
+                <button
+                  className={`btn ${isMuted ? "btn-primary" : ""}`}
+                  onClick={onToggleMute}
+                  title={isMuted ? "Unmute microphone" : "Mute microphone"}
+                >
+                  {isMuted ? <MicOff size={16} /> : <Mic size={16} />}
+                  {isMuted ? "Unmute" : "Mute"}
+                </button>
+                <button className="btn btn-danger" onClick={onEndCall}>
+                  <PhoneOff size={16} /> End Call
+                </button>
+              </>
             )}
           </div>
         </div>
 
         {/* Live Transcript */}
-        <div className="transcript-box">
+        <div className="transcript-box" ref={transcriptBoxRef}>
           {transcript.length === 0 ? (
             <div className="muted" style={{ margin: "auto", textAlign: "center", maxWidth: 340 }}>
               Click <strong>Start Call</strong> to talk to Aria about Aura Skincare orders, cancellations, returns, or policies.
@@ -149,7 +167,6 @@ export default function CallPanel({
               </div>
             ))
           )}
-          <div ref={bottomRef} />
         </div>
 
         {/* Optional typed input during active call for quiet testing */}

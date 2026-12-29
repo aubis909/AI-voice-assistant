@@ -181,10 +181,12 @@ export default function App() {
               handoff={voiceCall.handoff}
               error={voiceCall.error}
               micLevel={voiceCall.micLevel}
+              isMuted={voiceCall.isMuted}
               lastCallRecord={voiceCall.lastCallRecord}
               orders={orders}
               onStartCall={voiceCall.startCall}
               onEndCall={voiceCall.endCall}
+              onToggleMute={voiceCall.toggleMute}
               onSendText={voiceCall.sendTextTurn}
               onResetOrders={handleResetOrders}
               onInspectCall={handleOpenCall}

@@ -39,6 +39,8 @@ async def _chat_completion(
         "temperature": temperature,
         "max_tokens": max_tokens,
     }
+    if GROQ_LLM_MODEL.startswith("openai/gpt-oss"):
+        body["reasoning_effort"] = "low"
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "auto"
@@ -79,7 +81,7 @@ async def run_agent_turn(
     Returns (assistant_reply_text, combined_side_effects).
     """
     system_prompt = build_system_prompt(voice_settings)
-    max_tokens = 180 if voice_settings.get("reply_length", "Short") == "Short" else 360
+    max_tokens = 350 if voice_settings.get("reply_length", "Short") == "Short" else 650
 
     combined_effects: Dict[str, Any] = {}
     working_messages = [{"role": "system", "content": system_prompt}] + conversation_messages
