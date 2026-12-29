@@ -142,9 +142,8 @@ async def run_agent_turn(
     max_tokens = 1024 if voice_settings.get("reply_length", "Short") == "Short" else 1536
 
     combined_effects: Dict[str, Any] = {}
-    working_messages = [{"role": "system", "content": system_prompt}] + conversation_messages
 
-    # Reinforce active language & tone right after conversation history to overcome prior-turn inertia
+    # Keep a single system message at index 0 (trailing system messages break tool calling on Qwen/Groq)
     active_lang = voice_settings.get("language", "Auto-detect")
     target_lang = active_lang if active_lang in ("English", "Hindi", "Hinglish", "Marathi") else turn_language_hint
     if target_lang == "Marathi":
@@ -160,13 +159,14 @@ async def run_agent_turn(
     else:
         lang_reminder = ""
 
+    final_system_prompt = system_prompt
     if lang_reminder:
-        working_messages.append(
-            {
-                "role": "system",
-                "content": f"LIVE CONTROL REMINDER FOR THIS REPLY: {lang_reminder} Tone={voice_settings.get('tone', 'Friendly')}, ReplyLength={voice_settings.get('reply_length', 'Short')}.",
-            }
+        final_system_prompt += (
+            f"\n\nLIVE CONTROL REMINDER FOR THIS REPLY: {lang_reminder} "
+            f"Tone={voice_settings.get('tone', 'Friendly')}, ReplyLength={voice_settings.get('reply_length', 'Short')}."
         )
+
+    working_messages = [{"role": "system", "content": final_system_prompt}] + conversation_messages
 
     for _ in range(4):
         data = await _chat_completion(
