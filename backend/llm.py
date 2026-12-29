@@ -1,5 +1,6 @@
 import json
 import re
+import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -24,6 +25,29 @@ def _get_llm_client() -> httpx.AsyncClient:
     return _llm_client
 
 
+FALLBACK_LLM_MODELS = [
+    "openai/gpt-oss-120b",
+    "qwen/qwen3.8-27b",
+    "openai/gpt-oss-20b",
+]
+
+# Tracks temporary rate-limit cooldowns per model (monotonic timestamp).
+# Once a model's cooldown expires, it automatically becomes eligible again so the
+# primary model (openai/gpt-oss-120b) is restored as soon as its quota refills.
+_model_cooldown_until: Dict[str, float] = {}
+
+
+def _parse_cooldown_seconds(resp: httpx.Response) -> float:
+    retry_after = resp.headers.get("retry-after")
+    if retry_after:
+        try:
+            return max(15.0, min(600.0, float(retry_after)))
+        except ValueError:
+            pass
+    # Default short cooldown (65s covers 1-minute TPM reset and periodically re-checks RPD)
+    return 65.0
+
+
 async def _chat_completion(
     messages: List[Dict[str, Any]],
     tools: Optional[List[Dict[str, Any]]] = None,
@@ -33,41 +57,72 @@ async def _chat_completion(
     if not GROQ_API_KEY:
         raise LLMError("GROQ_API_KEY is not configured. Add it to your .env file.")
 
-    body: Dict[str, Any] = {
-        "model": GROQ_LLM_MODEL,
-        "messages": messages,
-        "temperature": temperature,
-        "max_tokens": max_tokens,
-    }
-    if GROQ_LLM_MODEL.startswith("openai/gpt-oss"):
-        body["reasoning_effort"] = "low"
-    if tools:
-        body["tools"] = tools
-        body["tool_choice"] = "auto"
+    ordered_models = list(dict.fromkeys([GROQ_LLM_MODEL] + FALLBACK_LLM_MODELS))
+    now = time.monotonic()
 
-    try:
-        client = _get_llm_client()
-        resp = await client.post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {GROQ_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            json=body,
-        )
-    except httpx.TimeoutException:
-        raise LLMError("AI response timed out. Please try again.")
-    except httpx.RequestError as exc:
-        raise LLMError(f"Could not reach LLM provider: {exc}")
+    # Prefer models not currently in cooldown; if all are cooling down, still try in order
+    ready_models = [m for m in ordered_models if now >= _model_cooldown_until.get(m, 0.0)]
+    cooling_models = [m for m in ordered_models if m not in ready_models]
+    models_to_try = ready_models + cooling_models
 
-    if resp.status_code == 401:
-        raise LLMError("Invalid GROQ_API_KEY. Please check your API key in .env.")
-    if resp.status_code == 429:
-        raise LLMError("Groq rate limit reached. Please wait a few seconds.")
-    if resp.status_code >= 400:
+    client = _get_llm_client()
+    last_resp: Optional[httpx.Response] = None
+
+    for model_name in models_to_try:
+        body: Dict[str, Any] = {
+            "model": model_name,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        if model_name.startswith("openai/gpt-oss"):
+            body["reasoning_effort"] = "low"
+        if tools:
+            body["tools"] = tools
+            body["tool_choice"] = "auto"
+
+        try:
+            resp = await client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {GROQ_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json=body,
+            )
+        except httpx.TimeoutException:
+            raise LLMError("AI response timed out. Please try again.")
+        except httpx.RequestError as exc:
+            raise LLMError(f"Could not reach LLM provider: {exc}")
+
+        if resp.status_code == 200:
+            _model_cooldown_until.pop(model_name, None)
+            return resp.json()
+
+        last_resp = resp
+        if resp.status_code == 401:
+            raise LLMError("Invalid GROQ_API_KEY. Please check your API key in .env.")
+        if resp.status_code == 429:
+            cd = _parse_cooldown_seconds(resp)
+            _model_cooldown_until[model_name] = time.monotonic() + cd
+            print(
+                f"[LLM] {model_name} hit 429 rate limit; cooling down {int(cd)}s and falling back...",
+                flush=True,
+            )
+            continue
+        if resp.status_code == 404:
+            _model_cooldown_until[model_name] = time.monotonic() + 3600.0
+            print(f"[LLM] {model_name} returned 404; trying fallback model...", flush=True)
+            continue
+
         raise LLMError(f"LLM provider error ({resp.status_code}): {resp.text[:240]}")
 
-    return resp.json()
+    if last_resp is not None and last_resp.status_code == 429:
+        raise LLMError("Groq rate limit reached across all models. Please wait a minute and try again.")
+    raise LLMError(
+        f"LLM provider error ({last_resp.status_code if last_resp else 'unknown'}): "
+        f"{last_resp.text[:240] if last_resp else 'No response'}"
+    )
 
 
 async def run_agent_turn(
