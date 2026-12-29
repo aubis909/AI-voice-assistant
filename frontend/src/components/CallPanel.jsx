@@ -75,7 +75,7 @@ export default function CallPanel({
           <div>
             <h2 className="card-title">Live Support Call — Aria</h2>
             <p className="muted">
-              Speak naturally in English, Hindi, or Hinglish. You can interrupt Aria mid-sentence.
+              Speak naturally in English, Hindi, Hinglish, or Marathi. You can interrupt Aria mid-sentence.
             </p>
           </div>
           {callId && (

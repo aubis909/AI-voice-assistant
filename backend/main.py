@@ -61,7 +61,18 @@ class VoicePreviewPayload(BaseModel):
 def _infer_turn_language(user_text: str, whisper_lang: str) -> str:
     txt = (user_text or "").strip()
     low = txt.lower()
+    if re.search(r"\bmarathi\b", low) or "मराठी" in txt:
+        return "Marathi"
     if re.search(r"[\u0900-\u097F]", txt):
+        deva_words = set(re.findall(r"[\u0900-\u097F]+", txt))
+        marathi_deva = {
+            "आहे", "आहेत", "तुमची", "तुमचा", "तुम्ही", "नमस्कार", "माझा", "माझी",
+            "माझे", "कसे", "कशी", "काय", "नाही", "होय", "मदत", "सांगा", "कुठे", "कधी",
+        }
+        if (deva_words & marathi_deva) and "है" not in deva_words and "हूँ" not in deva_words:
+            return "Marathi"
+        if whisper_lang in ("mr", "marathi"):
+            return "Marathi"
         return "Hindi"
     if "hinglish" in low:
         return "Hinglish"
@@ -69,14 +80,22 @@ def _infer_turn_language(user_text: str, whisper_lang: str) -> str:
         return "Hindi"
     if re.search(r"\benglish\b", low) and not re.search(r"\bhindi\b", low):
         return "English"
+    marathi_roman = {
+        "maza", "mazha", "majha", "majhi", "tumhi", "tumcha", "aahe", "ahe", "nahi",
+        "kasa", "kashi", "kay", "kuthe", "kadhi", "namaskar", "sanga", "madat", "mala",
+    }
     hinglish_words = {
         "mera", "meri", "mere", "aap", "aapka", "kya", "kaise", "kab", "karo", "karna",
         "hai", "hain", "hoon", "nahi", "nahin", "batao", "bataiye", "chahiye", "cancel",
         "namaste", "haan", "ji", "bhai", "yaar", "theek", "mujhe", "hum", "tum",
     }
     words = set(re.findall(r"[a-zA-Z]+", low))
+    if len(words & marathi_roman) >= 2:
+        return "Marathi"
     if len(words & hinglish_words) >= 2:
         return "Hinglish"
+    if whisper_lang in ("mr", "marathi"):
+        return "Marathi"
     if whisper_lang in ("hi", "hindi", "ur", "urdu"):
         return "Hindi"
     if whisper_lang in ("en", "english"):
@@ -106,6 +125,13 @@ def _greeting_for_settings(settings: Dict[str, Any]) -> str:
             return "Hi, main Aria hoon Aura Skincare se. Chinta mat kijiye, batayein aaj main aapki kaise madad kar sakti hoon?"
         return "Hi! Main Aria hoon Aura Skincare se. Batayein, aaj main aapki kya help kar sakti hoon?"
 
+    if lang == "Marathi":
+        if tone == "Formal":
+            return "नमस्कार, Aura Skincare सपोर्टमध्ये तुमचे स्वागत आहे. मी आर्या बोलतेय. कृपया सांगा, आज मी तुमची काय मदत करू शकते?"
+        if tone == "Empathetic":
+            return "नमस्कार, मी आर्या बोलतेय Aura Skincare मधून. काळजी करू नका, सांगा आज मी तुमची कशी मदत करू शकते?"
+        return "नमस्कार! मी आर्या बोलतेय Aura Skincare मधून. आज मी तुमच्या ऑर्डरसाठी काय मदत करू शकते?"
+
     if lang == "English":
         if tone == "Formal":
             return "Hello, thank you for calling Aura Skincare support. My name is Aria. How may I assist you today?"
@@ -113,15 +139,17 @@ def _greeting_for_settings(settings: Dict[str, Any]) -> str:
             return "Hi there, I am Aria from Aura Skincare. I am here to help — what can I take care of for you today?"
         return "Hi! I'm Aria from Aura Skincare. How can I help you today?"
 
-    # Auto-detect: invite the caller to choose English, Hindi, or Hinglish
+    # Auto-detect: invite the caller to choose English, Hindi, Hinglish, or Marathi
     if tone == "Formal":
-        return "Hello, thank you for calling Aura Skincare support. My name is Aria. Would you prefer to speak in English, Hindi, or Hinglish? How may I assist you today?"
+        return "Hello, thank you for calling Aura Skincare support. My name is Aria. Would you prefer to speak in English, Hindi, Hinglish, or Marathi? How may I assist you today?"
     if tone == "Empathetic":
-        return "Hi there, I am Aria from Aura Skincare. Feel free to speak in English, Hindi, or Hinglish — whichever you prefer. How can I help you today?"
-    return "Hi! I'm Aria from Aura Skincare. Would you prefer to speak in English, Hindi, or Hinglish? How can I help you today?"
+        return "Hi there, I am Aria from Aura Skincare. Feel free to speak in English, Hindi, Hinglish, or Marathi — whichever you prefer. How can I help you today?"
+    return "Hi! I'm Aria from Aura Skincare. Would you prefer to speak in English, Hindi, Hinglish, or Marathi? How can I help you today?"
 
 
 def _silence_checkin_text(language: str) -> str:
+    if language == "Marathi":
+        return "हॅलो, तुम्ही अजून लाईनवर आहात का? तुम्हाला ऑर्डरबद्दल काही विचारायचे असल्यास नक्की सांगा."
     if language == "Hindi":
         return "हेलो, क्या आप अभी भी लाइन पर हैं? अगर आपको ऑर्डर के बारे में कुछ पूछना है तो बताइए।"
     if language == "Hinglish":
@@ -130,6 +158,8 @@ def _silence_checkin_text(language: str) -> str:
 
 
 def _silence_goodbye_text(language: str) -> str:
+    if language == "Marathi":
+        return "बहुतेक तुम्ही सध्या व्यस्त आहात. Aura Skincare ला कॉल केल्याबद्दल धन्यवाद, तुमचा दिवस शुभ असो!"
     if language == "Hindi":
         return "लगता है आप अभी व्यस्त हैं। Aura Skincare को कॉल करने के लिए धन्यवाद, आपका दिन शुभ हो!"
     if language == "Hinglish":
@@ -365,7 +395,7 @@ async def call_websocket(ws: WebSocket):
         try:
             session_state["silence_strikes"] = 0
             inferred_lang = _infer_turn_language(user_text, detected_lang)
-            if voice_settings.get("language") in ("English", "Hindi", "Hinglish"):
+            if voice_settings.get("language") in ("English", "Hindi", "Hinglish", "Marathi"):
                 session_state["detected_language_label"] = voice_settings["language"]
                 turn_lang_hint = voice_settings["language"]
             else:
@@ -400,11 +430,16 @@ async def call_websocket(ws: WebSocket):
             if side_effects.get("handoff"):
                 await safe_send({"type": "handoff", "handoff": side_effects["handoff"]})
 
+            tts_lang = (
+                voice_settings.get("language", "Auto-detect")
+                if voice_settings.get("language") in ("English", "Hindi", "Hinglish", "Marathi")
+                else turn_lang_hint
+            )
             audio_b64, mime_type, tts_provider = await synthesize_speech(
                 text=reply_text,
                 voice_id=voice_settings.get("voice", "aria_warm"),
                 speed=float(voice_settings.get("speed", 1.0)),
-                language=voice_settings.get("language", "Auto-detect"),
+                language=tts_lang,
             )
 
             latency_ms = round((time.monotonic() - turn_start) * 1000)

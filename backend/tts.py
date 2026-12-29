@@ -20,12 +20,23 @@ HINGLISH_MARKERS = {
 }
 
 
+MARATHI_DEVANAGARI_MARKERS = {
+    "आहे", "आहेत", "तुमची", "तुमचा", "तुमचे", "तुम्ही", "नमस्कार", "माझा", "माझी",
+    "माझे", "कसे", "कशी", "काय", "नाही", "होय", "मदत", "करू", "शकते", "ऑर्डर", "सांगा",
+}
+
+
 def _detect_tts_language(text: str, setting_lang: str) -> str:
+    if setting_lang == "Marathi":
+        return "mr-IN"
     if setting_lang == "Hindi":
         return "hi-IN"
     if setting_lang == "English":
         return "en-IN"
     if DEVANAGARI_RE.search(text):
+        deva_words = set(re.findall(r"[\u0900-\u097F]+", text))
+        if len(deva_words & MARATHI_DEVANAGARI_MARKERS) >= 1 and "है" not in deva_words and "हूँ" not in deva_words:
+            return "mr-IN"
         return "hi-IN"
     words = set(re.findall(r"[a-zA-Z]+", text.lower()))
     if len(words & HINGLISH_MARKERS) >= 2:
@@ -85,7 +96,12 @@ async def _edge_tts(text: str, voice_id: str, speed: float, language: str) -> Tu
     pct = int(round((float(speed) - 1.0) * 100))
     rate_str = f"{pct:+d}%"
 
-    voice_name = voice_cfg["edge_hi"] if target_lang == "hi-IN" else voice_cfg["edge_en"]
+    if target_lang == "mr-IN":
+        voice_name = voice_cfg.get("edge_mr", "mr-IN-AarohiNeural")
+    elif target_lang == "hi-IN":
+        voice_name = voice_cfg["edge_hi"]
+    else:
+        voice_name = voice_cfg["edge_en"]
 
     async def _run(vname: str) -> bytes:
         communicate = edge_tts.Communicate(text=text, voice=vname, rate=rate_str)

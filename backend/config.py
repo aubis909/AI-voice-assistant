@@ -34,6 +34,7 @@ VOICES = [
         "edge_en": "en-IN-NeerjaExpressiveNeural",
         "edge_en_fallback": "en-IN-NeerjaNeural",
         "edge_hi": "hi-IN-SwaraNeural",
+        "edge_mr": "mr-IN-AarohiNeural",
         "preview_text": "Hi! I'm Aria from Aura Skincare. How can I help you with your order today?",
     },
     {
@@ -44,6 +45,7 @@ VOICES = [
         "edge_en": "en-IN-NeerjaNeural",
         "edge_en_fallback": "en-GB-SoniaNeural",
         "edge_hi": "hi-IN-SwaraNeural",
+        "edge_mr": "mr-IN-AarohiNeural",
         "preview_text": "Hello, I'm Aria from Aura Skincare support. Share your order ID and I will check it right away.",
     },
     {
@@ -54,6 +56,7 @@ VOICES = [
         "edge_en": "en-IN-NeerjaNeural",
         "edge_en_fallback": "en-US-AvaNeural",
         "edge_hi": "hi-IN-SwaraNeural",
+        "edge_mr": "mr-IN-AarohiNeural",
         "preview_text": "Namaste! Main Aria bol rahi hoon Aura Skincare se. Aaj main aapki kya madad kar sakti hoon?",
     },
 ]

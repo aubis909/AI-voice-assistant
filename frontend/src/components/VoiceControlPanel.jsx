@@ -2,7 +2,7 @@ import React, { useRef, useState } from "react";
 import { Play, RotateCcw, ShieldCheck, Sliders, Square } from "lucide-react";
 
 const TONES = ["Friendly", "Formal", "Empathetic"];
-const LANGUAGES = ["Auto-detect", "English", "Hindi", "Hinglish"];
+const LANGUAGES = ["Auto-detect", "English", "Hindi", "Hinglish", "Marathi"];
 const LENGTHS = ["Short", "Detailed"];
 
 export default function VoiceControlPanel({

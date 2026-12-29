@@ -52,12 +52,14 @@ async def transcribe_audio(
         "model": GROQ_STT_MODEL,
         "response_format": "verbose_json",
         "temperature": "0.0",
-        "prompt": "Aura Skincare customer support call in English, Hindi, or Hinglish. Order IDs like ORD-101, ORD-102, ORD-103, ORD-104, ORD-105, ORD-106.",
+        "prompt": "Aura Skincare customer support call in English, Hindi, Hinglish, or Marathi. Order IDs like ORD-101, ORD-102, ORD-103, ORD-104, ORD-105, ORD-106.",
     }
     if language_hint == "English":
         data["language"] = "en"
     elif language_hint == "Hindi":
         data["language"] = "hi"
+    elif language_hint == "Marathi":
+        data["language"] = "mr"
     # For Auto-detect and Hinglish, let Whisper auto-detect freely
 
     try:

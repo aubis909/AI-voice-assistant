@@ -21,7 +21,8 @@ LANGUAGE_GUIDANCE = {
         "LANGUAGE = AUTO-DETECT: Match the customer's language seamlessly on every turn. "
         "If they speak English, reply in natural Indian English. "
         "If they speak Hindi (Devanagari or spoken Hindi), reply in clear conversational Hindi. "
-        "If they mix Hindi and English (Hinglish), reply in natural Hinglish using Roman script or simple conversational Hindi-English mix."
+        "If they mix Hindi and English (Hinglish), reply in natural Hinglish using Roman script or simple conversational Hindi-English mix. "
+        "If they speak Marathi, reply in natural, polite conversational Marathi (Devanagari script)."
     ),
     "English": (
         "LANGUAGE = ENGLISH: Always reply in clear, natural English regardless of the customer's language."
@@ -31,6 +32,9 @@ LANGUAGE_GUIDANCE = {
     ),
     "Hinglish": (
         "LANGUAGE = HINGLISH: Always reply in natural conversational Hinglish — a warm everyday mix of Hindi and English written in Roman script (e.g., 'Ji bilkul, aap apna order ID aur phone number ke last 4 digits bata dijiye')."
+    ),
+    "Marathi": (
+        "LANGUAGE = MARATHI: Always reply in natural, polite conversational Marathi written in Devanagari script (e.g., 'नमस्कार! कृपया तुमचा ऑर्डर आयडी आणि फोन नंबरचे शेवटचे चार अंक सांगा, मी लगेच तपासते')."
     ),
 }
 
@@ -58,7 +62,7 @@ def build_system_prompt(
     len_block = LENGTH_GUIDANCE.get(reply_length, LENGTH_GUIDANCE["Short"])
 
     turn_lang_override = ""
-    if language == "Auto-detect" and turn_language_hint in ("English", "Hindi", "Hinglish"):
+    if language == "Auto-detect" and turn_language_hint in ("English", "Hindi", "Hinglish", "Marathi"):
         turn_lang_override = (
             f"\n- IMMEDIATE TURN LANGUAGE: The customer's latest message is in {turn_language_hint}. "
             f"You MUST reply in {turn_language_hint} on THIS VERY TURN (do not stick to an earlier turn's language)."
@@ -105,7 +109,7 @@ def build_summary_prompt(transcript: list, tool_events: list, voice_settings: di
   "resolution_status": "ONE OF: RESOLVED | ESCALATED | UNRESOLVED | DROPPED",
   "tools_used": ["list of unique tool names called, e.g. get_order_details, cancel_order, transfer_to_human"],
   "handed_off_to_human": true or false,
-  "language": "ONE OF: English | Hindi | Hinglish",
+  "language": "ONE OF: English | Hindi | Hinglish | Marathi",
   "customer_sentiment": "ONE OF: POSITIVE | NEUTRAL | FRUSTRATED | NEGATIVE",
   "voice_settings": {{
     "speed": {voice_settings.get('speed', 1.0)},
