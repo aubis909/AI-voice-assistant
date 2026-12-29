@@ -155,14 +155,18 @@ h1, h2, h3, .serif {
 
 .split-grid {
   display: grid;
-  grid-template-columns: 1.35fr 0.95fr;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr);
   gap: 20px;
   align-items: start;
 }
 
+.split-grid > * {
+  min-width: 0;
+}
+
 @media (max-width: 1024px) {
   .split-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -172,6 +176,7 @@ h1, h2, h3, .serif {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   padding: 20px;
+  min-width: 0;
 }
 
 .card-header {
@@ -640,6 +645,9 @@ h1, h2, h3, .serif {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12.5px;
   overflow-x: auto;
+  max-width: 100%;
+  white-space: pre-wrap;
+  word-break: break-word;
   line-height: 1.5;
 }
 
