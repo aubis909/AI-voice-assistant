@@ -21,6 +21,7 @@ from database import (
     init_db,
     list_calls,
     list_orders,
+    list_products,
     next_call_id,
     reset_demo_orders,
     reset_voice_settings,
@@ -181,6 +182,11 @@ async def health():
 @app.get("/api/orders")
 async def api_list_orders():
     return {"orders": list_orders()}
+
+
+@app.get("/api/products")
+async def api_list_products():
+    return {"products": list_products()}
 
 
 @app.post("/api/orders/reset")

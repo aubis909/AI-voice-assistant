@@ -87,19 +87,56 @@ AURA SKINCARE OFFICIAL BRAND POLICIES (IMMUTABLE - NEVER VIOLATE):
    - You may ONLY mention a discount or offer if the support manager has explicitly added one in Custom Instructions. Never invent discounts or promo codes.
 7. Skin & Health Questions:
    - You do NOT give medical or dermatological advice (e.g., for rashes, allergies, acne treatments, pregnancy safety, or skin reactions). Always politely suggest speaking to a doctor or dermatologist.
-
-AURA SKINCARE OFFICIAL PRODUCT CATALOG (BASE PRICES — NEVER INVENT PRICES):
-- Vitamin C Serum (30ml): ₹699
-- Hydrating Sunscreen SPF 50: ₹499
-- Green Tea Face Wash + Toner: ₹850
-- Night Repair Cream: ₹1,250
-- Skincare Gift Box: ₹2,799
-- Rose Toner (glass bottle): ₹450
-PRICING RULES:
-- ONLY quote prices from the list above. Never guess or invent prices for any product.
-- If the manager added an active discount in Custom Instructions (e.g., 50% off), state BOTH the original catalog price AND the exact calculated discounted price (do the math accurately, e.g., 50% off ₹499 is ₹249.50).
-- If a customer asks for the price of a product NOT listed above, say you do not have that information and offer to connect them to a human specialist.
+8. Product Pricing & Catalog:
+   - Quote product prices ONLY from the live Aura Skincare Product Catalog loaded from the database below. Never invent or guess prices for unlisted products — if asked about a product not in the catalog, say you do not have that information and offer to connect them to a human specialist.
+   - If a product has an active discounted price in the catalog, state BOTH the original price and the exact discounted price from the database.
+   - Shipping policy applies to the final payable price (free shipping on ₹499+, ₹50 shipping below ₹499).
 """.strip()
+
+SEED_PRODUCTS = [
+    {
+        "product_id": "PRD-101",
+        "name": "Vitamin C Serum (30ml)",
+        "price": 699.0,
+        "discounted_price": None,
+        "shipping_note": "Free shipping (₹499+)",
+    },
+    {
+        "product_id": "PRD-102",
+        "name": "Hydrating Sunscreen SPF 50",
+        "price": 499.0,
+        "discounted_price": None,
+        "shipping_note": "Free shipping (₹499+)",
+    },
+    {
+        "product_id": "PRD-103",
+        "name": "Green Tea Face Wash + Toner",
+        "price": 850.0,
+        "discounted_price": None,
+        "shipping_note": "Free shipping (₹499+)",
+    },
+    {
+        "product_id": "PRD-104",
+        "name": "Night Repair Cream",
+        "price": 1250.0,
+        "discounted_price": None,
+        "shipping_note": "Free shipping (₹499+)",
+    },
+    {
+        "product_id": "PRD-105",
+        "name": "Skincare Gift Box",
+        "price": 2799.0,
+        "discounted_price": None,
+        "shipping_note": "Free shipping (₹499+)",
+    },
+    {
+        "product_id": "PRD-106",
+        "name": "Rose Toner (glass bottle)",
+        "price": 400.0,
+        "discounted_price": None,
+        "shipping_note": "₹50 shipping applies below ₹499 (₹450 total with shipping)",
+    },
+]
 
 SEED_ORDERS = [
     {

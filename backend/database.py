@@ -1,9 +1,10 @@
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from config import DATABASE_PATH, DEFAULT_VOICE_SETTINGS, SEED_ORDERS
+from config import DATABASE_PATH, DEFAULT_VOICE_SETTINGS, SEED_ORDERS, SEED_PRODUCTS
 
 
 def get_conn() -> sqlite3.Connection:
@@ -42,6 +43,18 @@ def init_db() -> None:
 
     cur.execute(
         """
+        CREATE TABLE IF NOT EXISTS products (
+            product_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            price REAL NOT NULL,
+            discounted_price REAL,
+            shipping_note TEXT NOT NULL
+        )
+        """
+    )
+
+    cur.execute(
+        """
         CREATE TABLE IF NOT EXISTS calls (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             call_id TEXT UNIQUE NOT NULL,
@@ -69,6 +82,18 @@ def init_db() -> None:
                 order,
             )
 
+    # Seed products only if empty
+    cur.execute("SELECT COUNT(*) as cnt FROM products")
+    if cur.fetchone()["cnt"] == 0:
+        for prod in SEED_PRODUCTS:
+            cur.execute(
+                """
+                INSERT INTO products (product_id, name, price, discounted_price, shipping_note)
+                VALUES (:product_id, :name, :price, :discounted_price, :shipping_note)
+                """,
+                prod,
+            )
+
     # Seed default voice settings only if empty
     cur.execute("SELECT COUNT(*) as cnt FROM voice_settings")
     if cur.fetchone()["cnt"] == 0:
@@ -82,6 +107,49 @@ def init_db() -> None:
 
     conn.commit()
     conn.close()
+    # Keep product discounted_price column synced with any active manager discount
+    sync_product_discounts_from_instructions(get_voice_settings().get("custom_instructions", ""))
+
+
+# ---- Products ----
+
+def list_products() -> List[Dict[str, Any]]:
+    conn = get_conn()
+    rows = conn.execute("SELECT * FROM products ORDER BY product_id ASC").fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def sync_product_discounts_from_instructions(custom_instructions: str) -> List[Dict[str, Any]]:
+    """
+    Parses any percentage discount in Manager Custom Instructions (e.g. '50% off' or
+    '10% off orders above ₹999') and updates the `discounted_price` column in `products`.
+    Clears `discounted_price` (NULL) when no percentage discount is active.
+    """
+    text = (custom_instructions or "").strip()
+    pct_match = re.search(r"(\d+(?:\.\d+)?)\s*%", text)
+    min_match = re.search(r"(?:above|over|min(?:imum)?(?:\s+order)?\s*(?:of)?)\s*(?:₹|rs\.?|inr)?\s*([\d,]+)", text, re.I)
+
+    pct = float(pct_match.group(1)) if pct_match else None
+    if pct is not None and not (0 < pct < 100):
+        pct = None
+    min_order = float(min_match.group(1).replace(",", "")) if min_match else 0.0
+
+    conn = get_conn()
+    rows = conn.execute("SELECT product_id, price FROM products").fetchall()
+    for r in rows:
+        price = float(r["price"])
+        if pct is not None and price >= min_order:
+            disc = round(price * (1.0 - pct / 100.0), 2)
+        else:
+            disc = None
+        conn.execute(
+            "UPDATE products SET discounted_price = ? WHERE product_id = ?",
+            (disc, r["product_id"]),
+        )
+    conn.commit()
+    conn.close()
+    return list_products()
 
 
 # ---- Orders ----
@@ -173,6 +241,7 @@ def save_voice_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
     )
     conn.commit()
     conn.close()
+    sync_product_discounts_from_instructions(merged.get("custom_instructions", ""))
     return merged
 
 
