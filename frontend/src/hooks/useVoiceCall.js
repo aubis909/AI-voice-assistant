@@ -72,6 +72,10 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
   const streamRef = useRef(null);
   const processorRef = useRef(null);
   const currentAudioRef = useRef(null);
+  const revealTimerRef = useRef(null);
+  const activeAriaFullTextRef = useRef("");
+  const activeAriaVisibleTextRef = useRef("");
+  const basePlaybackSpeedRef = useRef(1.0);
 
   // VAD refs
   const statusRef = useRef("idle");
@@ -93,7 +97,15 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
     setStatus(next);
   }, []);
 
+  const stopRevealTimer = useCallback(() => {
+    if (revealTimerRef.current) {
+      clearInterval(revealTimerRef.current);
+      revealTimerRef.current = null;
+    }
+  }, []);
+
   const stopPlayback = useCallback(() => {
+    stopRevealTimer();
     if (currentAudioRef.current) {
       try {
         currentAudioRef.current.pause();
@@ -101,7 +113,7 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
       } catch (_) {}
       currentAudioRef.current = null;
     }
-  }, []);
+  }, [stopRevealTimer]);
 
   const cleanupMedia = useCallback(() => {
     if (silenceTimerRef.current) {
@@ -156,6 +168,17 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
   const playAudioBase64 = useCallback(
     (b64, mimeType, autoEnd = false) => {
       if (!b64) {
+        // Reveal full text immediately if no audio
+        if (activeAriaFullTextRef.current) {
+          const full = activeAriaFullTextRef.current;
+          activeAriaVisibleTextRef.current = full;
+          setTranscript((prev) => {
+            if (!prev.length || prev[prev.length - 1].role !== "aria") return prev;
+            const copy = [...prev];
+            copy[copy.length - 1] = { ...copy[copy.length - 1], text: full };
+            return copy;
+          });
+        }
         updateStatus("listening");
         return;
       }
@@ -165,7 +188,40 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
       updateStatus("speaking");
       bargeInFramesRef.current = 0;
 
+      // Progressively reveal Aria's words in sync with audio playback
+      const fullText = activeAriaFullTextRef.current || "";
+      const words = fullText ? fullText.split(/\s+/) : [];
+      if (words.length > 0) {
+        revealTimerRef.current = setInterval(() => {
+          if (!audio || audio.paused || !audio.duration || !Number.isFinite(audio.duration)) {
+            return;
+          }
+          const progress = Math.min(1, audio.currentTime / audio.duration);
+          const count = Math.max(1, Math.min(words.length, Math.ceil(words.length * progress)));
+          const partial = words.slice(0, count).join(" ");
+          if (partial !== activeAriaVisibleTextRef.current) {
+            activeAriaVisibleTextRef.current = partial;
+            setTranscript((prev) => {
+              if (!prev.length || prev[prev.length - 1].role !== "aria") return prev;
+              const copy = [...prev];
+              copy[copy.length - 1] = { ...copy[copy.length - 1], text: partial };
+              return copy;
+            });
+          }
+        }, 60);
+      }
+
       audio.onended = () => {
+        stopRevealTimer();
+        if (fullText) {
+          activeAriaVisibleTextRef.current = fullText;
+          setTranscript((prev) => {
+            if (!prev.length || prev[prev.length - 1].role !== "aria") return prev;
+            const copy = [...prev];
+            copy[copy.length - 1] = { ...copy[copy.length - 1], text: fullText };
+            return copy;
+          });
+        }
         if (currentAudioRef.current === audio) {
           currentAudioRef.current = null;
         }
@@ -181,17 +237,27 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
       };
 
       audio.onerror = () => {
+        stopRevealTimer();
+        if (fullText) {
+          setTranscript((prev) => {
+            if (!prev.length || prev[prev.length - 1].role !== "aria") return prev;
+            const copy = [...prev];
+            copy[copy.length - 1] = { ...copy[copy.length - 1], text: fullText };
+            return copy;
+          });
+        }
         currentAudioRef.current = null;
         setError("Could not play Aria's audio response. Check your browser speaker permissions.");
         updateStatus("listening");
       };
 
       audio.play().catch(() => {
+        stopRevealTimer();
         setError("Browser blocked audio playback. Click anywhere on the page and try again.");
         updateStatus("listening");
       });
     },
-    [cleanupMedia, stopPlayback, updateStatus]
+    [cleanupMedia, stopPlayback, stopRevealTimer, updateStatus]
   );
 
   const startCall = useCallback(async () => {
@@ -251,8 +317,17 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
         }
         const input = e.inputBuffer.getChannelData(0);
         let sumSq = 0;
-        for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
+        let zeroCrossings = 0;
+        for (let i = 0; i < input.length; i++) {
+          sumSq += input[i] * input[i];
+          if (i > 0 && ((input[i - 1] >= 0 && input[i] < 0) || (input[i - 1] < 0 && input[i] >= 0))) {
+            zeroCrossings += 1;
+          }
+        }
         const rms = Math.sqrt(sumSq / input.length);
+        const zcr = zeroCrossings / input.length;
+        // Voiced human speech falls in a characteristic ZCR band (rejects fan/hiss & low thumps)
+        const isVoicedSpeechBand = zcr >= 0.012 && zcr <= 0.25;
         setMicLevel(Math.min(1, rms * 9));
 
         const now = Date.now();
@@ -270,18 +345,30 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
           noiseFloorRef.current = noiseFloorRef.current * 0.94 + Math.min(rms, 0.08) * 0.06;
         }
 
-        const speechThreshold = Math.max(0.028, noiseFloorRef.current * 2.8);
-        // Higher threshold + sustained frames while Aria speaks so background/TV noise doesn't cut her off
-        const bargeInThreshold = Math.max(0.06, noiseFloorRef.current * 4.5);
+        const speechThreshold = Math.max(0.025, noiseFloorRef.current * 2.6);
+        // AEC-friendly barge-in threshold + voiced-speech ZCR band so real customer speech
+        // interrupts reliably (~250ms) while light background noise / taps / hiss do not
+        const bargeInThreshold = Math.max(0.032, noiseFloorRef.current * 3.0);
 
         if (currentStatus === "speaking") {
-          if (rms > bargeInThreshold) {
+          if (rms > bargeInThreshold && isVoicedSpeechBand) {
             bargeInFramesRef.current += 1;
-            // ~4 frames of 4096 @ 48kHz ~= 340ms sustained voice
-            if (bargeInFramesRef.current >= 4) {
+            // ~3 frames of 4096 @ 48kHz ~= 250ms sustained voiced speech
+            if (bargeInFramesRef.current >= 3) {
+              const spokenSoFar = (activeAriaVisibleTextRef.current || "").trim();
               stopPlayback();
+              if (spokenSoFar) {
+                const interruptedText = `${spokenSoFar} — [interrupted]`;
+                activeAriaVisibleTextRef.current = interruptedText;
+                setTranscript((prev) => {
+                  if (!prev.length || prev[prev.length - 1].role !== "aria") return prev;
+                  const copy = [...prev];
+                  copy[copy.length - 1] = { ...copy[copy.length - 1], text: interruptedText };
+                  return copy;
+                });
+              }
               if (ws.readyState === WebSocket.OPEN) {
-                ws.send(JSON.stringify({ type: "interrupt" }));
+                ws.send(JSON.stringify({ type: "interrupt", spoken_text: spokenSoFar }));
               }
               updateStatus("listening");
               isSpeakingUserRef.current = true;
@@ -292,14 +379,15 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
               bargeInFramesRef.current = 0;
             }
           } else {
-            bargeInFramesRef.current = 0;
+            // Leaky decay so brief inter-syllable dips don't block genuine interruptions
+            bargeInFramesRef.current = Math.max(0, bargeInFramesRef.current - 1);
           }
           return;
         }
 
         if (currentStatus !== "listening") return;
 
-        if (rms > speechThreshold) {
+        if (rms > speechThreshold && isVoicedSpeechBand) {
           lastActivityRef.current = now;
           silenceStartRef.current = 0;
           if (!isSpeakingUserRef.current) {
@@ -319,7 +407,7 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
           speechChunksRef.current.push(frameCopy);
           if (!silenceStartRef.current) {
             silenceStartRef.current = now;
-          } else if (now - silenceStartRef.current > 750) {
+          } else if (now - silenceStartRef.current > 600) {
             // End of customer utterance
             const speechDur = now - speechStartRef.current;
             const chunks = speechChunksRef.current;
@@ -366,13 +454,23 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
       const msg = JSON.parse(evt.data);
       if (msg.type === "session_started") {
         setCallId(msg.call_id);
+        if (msg.settings?.speed) {
+          basePlaybackSpeedRef.current = Number(msg.settings.speed) || 1.0;
+        }
       } else if (msg.type === "status") {
         updateStatus(msg.status);
         if (msg.status === "listening") {
           lastActivityRef.current = Date.now();
         }
       } else if (msg.type === "transcript") {
-        setTranscript((prev) => [...prev, msg.entry]);
+        if (msg.entry?.role === "aria") {
+          activeAriaFullTextRef.current = msg.entry.text || "";
+          const firstWord = (msg.entry.text || "").split(/\s+/)[0] || "";
+          activeAriaVisibleTextRef.current = firstWord;
+          setTranscript((prev) => [...prev, { ...msg.entry, text: firstWord }]);
+        } else {
+          setTranscript((prev) => [...prev, msg.entry]);
+        }
       } else if (msg.type === "tool_event") {
         setToolEvents((prev) => [...prev, msg.event]);
       } else if (msg.type === "orders_updated" && onOrdersUpdated) {
@@ -426,6 +524,15 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
   }, [cleanupMedia, stopPlayback, updateStatus]);
 
   const sendLiveSettings = useCallback((settings) => {
+    // If speed slider is dragged while Aria is actively speaking, adjust current playback rate live too
+    if (settings?.speed && currentAudioRef.current) {
+      const targetSpeed = Number(settings.speed) || 1.0;
+      const ratio = targetSpeed / (basePlaybackSpeedRef.current || 1.0);
+      currentAudioRef.current.playbackRate = Math.max(0.65, Math.min(1.5, ratio));
+    }
+    if (settings?.speed && !currentAudioRef.current) {
+      basePlaybackSpeedRef.current = Number(settings.speed) || 1.0;
+    }
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: "update_settings", settings }));
     }

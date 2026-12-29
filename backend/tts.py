@@ -64,7 +64,8 @@ async def _sarvam_tts(text: str, voice_id: str, speed: float, language: str) -> 
         "target_language_code": target_lang,
         "speaker": voice_cfg["sarvam_speaker"],
         "pace": pace,
-        "speech_sample_rate": 22050,
+        "speech_sample_rate": 16000,
+        "output_audio_codec": "mp3",
         "model": SARVAM_TTS_MODEL,
     }
 
@@ -85,7 +86,7 @@ async def _sarvam_tts(text: str, voice_id: str, speed: float, language: str) -> 
     audios = data.get("audios") or []
     if not audios:
         raise TTSError("Sarvam TTS returned empty audio.")
-    return audios[0], "audio/wav"
+    return audios[0], "audio/mpeg"
 
 
 async def _edge_tts(text: str, voice_id: str, speed: float, language: str) -> Tuple[str, str]:

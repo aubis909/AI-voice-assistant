@@ -560,6 +560,14 @@ async def call_websocket(ws: WebSocket):
             elif mtype == "interrupt":
                 if active_turn_task and not active_turn_task.done():
                     active_turn_task.cancel()
+                spoken_text = (msg.get("spoken_text") or "").strip()
+                if spoken_text and transcript and transcript[-1].get("role") == "aria":
+                    interrupted_line = f"{spoken_text} — [interrupted]"
+                    transcript[-1]["text"] = interrupted_line
+                    for cm in reversed(conversation_messages):
+                        if cm.get("role") == "assistant" and cm.get("content"):
+                            cm["content"] = interrupted_line
+                            break
                 await safe_send({"type": "status", "status": "listening"})
 
             elif mtype == "audio":
