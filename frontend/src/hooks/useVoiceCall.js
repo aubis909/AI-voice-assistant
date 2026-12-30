@@ -107,11 +107,15 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
   const stopPlayback = useCallback(() => {
     stopRevealTimer();
     if (currentAudioRef.current) {
-      try {
-        currentAudioRef.current.pause();
-        currentAudioRef.current.src = "";
-      } catch (_) {}
+      const audio = currentAudioRef.current;
       currentAudioRef.current = null;
+      try {
+        audio.onended = null;
+        audio.onerror = null;
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+      } catch (_) {}
     }
   }, [stopRevealTimer]);
 
@@ -237,6 +241,7 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
       };
 
       audio.onerror = () => {
+        if (currentAudioRef.current !== audio) return;
         stopRevealTimer();
         if (fullText) {
           setTranscript((prev) => {
