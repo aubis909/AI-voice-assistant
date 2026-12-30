@@ -32,35 +32,32 @@ def _get_stt_client() -> httpx.AsyncClient:
     return _stt_client
 
 
-async def transcribe_audio(
+ALLOWED_WHISPER_LANGS = {
+    "english", "en",
+    "hindi", "hi",
+    "marathi", "mr",
+    "urdu", "ur",
+    "unknown", "",
+}
+
+
+async def _call_whisper(
     audio_bytes: bytes,
-    filename: str = "utterance.wav",
-    mime_type: str = "audio/wav",
-    language_hint: str = "Auto-detect",
+    filename: str,
+    mime_type: str,
+    language_code: str | None = None,
 ) -> Tuple[str, str]:
-    """
-    Transcribes customer speech using Groq Whisper.
-    Returns (transcript_text, detected_language).
-    """
-    if not GROQ_API_KEY:
-        raise STTError("GROQ_API_KEY is not configured. Add it to your .env file to enable voice transcription.")
-
-    if not audio_bytes or len(audio_bytes) < 1000:
-        return "", "unknown"
-
     data = {
         "model": GROQ_STT_MODEL,
         "response_format": "verbose_json",
         "temperature": "0.0",
-        "prompt": "Aura Skincare customer support call in English, Hindi, Hinglish, or Marathi. Order IDs like ORD-101, ORD-102, ORD-103, ORD-104, ORD-105, ORD-106.",
+        "prompt": (
+            "Aura Skincare customer support call in Indian English, Hindi, Hinglish, or Marathi. "
+            "Customers speak Order IDs like ORD-101 to ORD-106 and 4-digit phone numbers."
+        ),
     }
-    if language_hint == "English":
-        data["language"] = "en"
-    elif language_hint == "Hindi":
-        data["language"] = "hi"
-    elif language_hint == "Marathi":
-        data["language"] = "mr"
-    # For Auto-detect and Hinglish, let Whisper auto-detect freely
+    if language_code:
+        data["language"] = language_code
 
     try:
         client = _get_stt_client()
@@ -85,6 +82,45 @@ async def transcribe_audio(
     payload = resp.json()
     text = (payload.get("text") or "").strip()
     detected_lang = (payload.get("language") or "unknown").strip().lower()
+    return text, detected_lang
+
+
+async def transcribe_audio(
+    audio_bytes: bytes,
+    filename: str = "utterance.wav",
+    mime_type: str = "audio/wav",
+    language_hint: str = "Auto-detect",
+) -> Tuple[str, str]:
+    """
+    Transcribes customer speech using Groq Whisper (`whisper-large-v3`).
+    Includes a foreign-language hallucination guard: if Auto-detect misclassifies
+    Indian code-switched speech as an unsupported language (e.g. Icelandic/German),
+    retries constrained to English/Hindi so digits and words stay accurate.
+    Returns (transcript_text, detected_language).
+    """
+    if not GROQ_API_KEY:
+        raise STTError("GROQ_API_KEY is not configured. Add it to your .env file to enable voice transcription.")
+
+    if not audio_bytes or len(audio_bytes) < 1000:
+        return "", "unknown"
+
+    lang_code = None
+    if language_hint == "English":
+        lang_code = "en"
+    elif language_hint == "Hindi":
+        lang_code = "hi"
+    elif language_hint == "Marathi":
+        lang_code = "mr"
+
+    text, detected_lang = await _call_whisper(audio_bytes, filename, mime_type, lang_code)
+
+    # Reject European/unsupported language hallucinations on Indian code-switched speech
+    if lang_code is None and detected_lang not in ALLOWED_WHISPER_LANGS:
+        print(
+            f"[STT] Whisper detected unsupported language '{detected_lang}'; retrying with language='en'...",
+            flush=True,
+        )
+        text, detected_lang = await _call_whisper(audio_bytes, filename, mime_type, "en")
 
     if text.lower().strip(" .,!?") in HALLUCINATION_PHRASES:
         return "", detected_lang
