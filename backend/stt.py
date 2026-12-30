@@ -52,10 +52,7 @@ async def _call_whisper(
         "model": GROQ_STT_MODEL,
         "response_format": "verbose_json",
         "temperature": "0.0",
-        "prompt": (
-            "Aura Skincare customer support call in Indian English, Hindi, Hinglish, or Marathi. "
-            "Customers speak Order IDs like ORD-101 to ORD-106 and 4-digit phone numbers."
-        ),
+        "prompt": "Aura Skincare, ORD-101, ORD-102, ORD-103, ORD-104, ORD-105, ORD-106.",
     }
     if language_code:
         data["language"] = language_code

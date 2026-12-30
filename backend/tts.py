@@ -29,7 +29,7 @@ MARATHI_DEVANAGARI_MARKERS = {
 def _detect_tts_language(text: str, setting_lang: str) -> str:
     if setting_lang == "Marathi":
         return "mr-IN"
-    if setting_lang == "Hindi":
+    if setting_lang in ("Hindi", "Hinglish"):
         return "hi-IN"
     if setting_lang == "English":
         return "en-IN"

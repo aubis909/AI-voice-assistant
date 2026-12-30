@@ -166,7 +166,25 @@ async def run_agent_turn(
             f"Tone={voice_settings.get('tone', 'Friendly')}, ReplyLength={voice_settings.get('reply_length', 'Short')}."
         )
 
-    working_messages = [{"role": "system", "content": final_system_prompt}] + conversation_messages
+    working_messages = [{"role": "system", "content": final_system_prompt}] + [
+        dict(m) for m in conversation_messages
+    ]
+    # If manager explicitly locked a language, tag a copy of the latest user turn (never mutating history
+    # and never adding a trailing system message, so tool calling stays 100% reliable)
+    if active_lang in ("English", "Hindi", "Hinglish", "Marathi"):
+        for idx in range(len(working_messages) - 1, -1, -1):
+            if working_messages[idx].get("role") == "user" and working_messages[idx].get("content"):
+                style_note = (
+                    "Hinglish (Roman script Hindi-English mix, NOT Devanagari/Marathi)"
+                    if active_lang == "Hinglish"
+                    else active_lang
+                )
+                working_messages[idx]["content"] = (
+                    f"[Reply in {style_note} | Tone: {voice_settings.get('tone', 'Friendly')} | "
+                    f"Length: {voice_settings.get('reply_length', 'Short')}]\n"
+                    f"{working_messages[idx]['content']}"
+                )
+                break
 
     for _ in range(4):
         data = await _chat_completion(
