@@ -141,7 +141,7 @@ export default function ManagerDashboard({ dashboard, onOpenCall }) {
         </div>
 
         {dashboard.follow_up_calls?.length ? (
-          <div style={{ overflowX: "auto" }}>
+          <div className="followup-table-scroll">
             <table className="orders-table">
               <thead>
                 <tr>

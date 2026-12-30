@@ -20,7 +20,7 @@ Browser (Chrome)                                   FastAPI Backend (Python)
 ```
 
 ## Key Features
-- **Natural Real-Time Voice Calls:** Hands-free Web Audio VAD with 300ms pre-roll, voiced-speech ZCR barge-in (stops Aria mid-sentence and marks the exact `— [interrupted]` cutoff in live word-synced text), Mute toggle, silence check-in & polite auto-hangup, and **English / Hindi / Hinglish / Marathi** support.
+- **Natural Real-Time Voice Calls:** Hands-free Web Audio VAD with 600ms pre-roll, voiced-speech ZCR barge-in (stops Aria mid-sentence and marks the exact `— [interrupted]` cutoff in live word-synced text), Whisper `no_speech_prob` noise filtering, Mute toggle, silence check-in & polite auto-hangup, and **English / Hindi / Hinglish / Marathi** support.
 - **Live Voice Control Panel:** Speaking speed (`0.7x–1.3x`, live playbackRate + TTS pace), Tone (`Friendly`, `Formal`, `Empathetic`), 3 female Aria Voices (`Natural`, `Warm`, `Calm`) with live **Preview**, Language (`Auto-detect`, `English`, `Hindi`, `Hinglish`, `Marathi`), Reply length (`Short`/`Detailed`), and Custom Instructions — all apply **live mid-call**, persist across refreshes, and never override brand policies.
 - **Guardrails, Product Catalog & Code-Enforced Tools:** Strict caller verification (`order_id` + last 4 digits of phone), explicit confirmation before cancelling, Python-enforced `Processing`-only cancellation rules in `backend/tools.py`, and a live SQLite `products` table (auto-syncing `discounted_price` from Custom Instructions) to prevent price hallucination.
 - **Call Records & History:** Full timestamped transcripts, per-reply latency, executed tool logs, and structured JSON call records persisted in SQLite.
@@ -33,7 +33,7 @@ Browser (Chrome)                                   FastAPI Backend (Python)
 - Python 3.11+
 - Node.js 18+
 - A free **Groq API Key** from [console.groq.com](https://console.groq.com)
-- *(Optional, recommended for best Indian English/Hindi/Hinglish voice quality)* A free **Sarvam AI API Key** from [dashboard.sarvam.ai](https://dashboard.sarvam.ai). If left blank, the app automatically falls back to Microsoft Edge Neural TTS.
+- *(Optional, recommended for best Indian English/Hindi/Hinglish/Marathi voice quality)* A free **Sarvam AI API Key** from [dashboard.sarvam.ai](https://dashboard.sarvam.ai). If left blank, the app automatically falls back to Microsoft Edge Neural TTS.
 
 ### 2. Configure Environment Variables
 ```bash
