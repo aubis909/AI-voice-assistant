@@ -338,10 +338,10 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
         const now = Date.now();
         const currentStatus = statusRef.current;
 
-        // Maintain ~850ms pre-roll buffer so barge-in captures the full start of an interruption
+        // Maintain ~600ms pre-roll buffer (sweet spot: captures early words without stale noise)
         const frameCopy = new Float32Array(input);
         preRollChunksRef.current.push(frameCopy);
-        if (preRollChunksRef.current.length > 10) {
+        if (preRollChunksRef.current.length > 7) {
           preRollChunksRef.current.shift();
         }
 
@@ -350,10 +350,9 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
           noiseFloorRef.current = noiseFloorRef.current * 0.94 + Math.min(rms, 0.08) * 0.06;
         }
 
-        const speechThreshold = Math.max(0.025, noiseFloorRef.current * 2.6);
-        // AEC-friendly barge-in threshold + voiced-speech ZCR band so real customer speech
-        // interrupts reliably (~250ms) while light background noise / taps / hiss do not
-        const bargeInThreshold = Math.max(0.032, noiseFloorRef.current * 3.0);
+        const speechThreshold = Math.max(0.028, noiseFloorRef.current * 2.8);
+        // Balanced sweet-spot barge-in threshold: rejects light room/TV noise while catching direct speech
+        const bargeInThreshold = Math.max(0.045, noiseFloorRef.current * 3.8);
 
         if (currentStatus === "speaking") {
           if (rms > bargeInThreshold && isVoicedSpeechBand) {
@@ -384,8 +383,7 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
               bargeInFramesRef.current = 0;
             }
           } else {
-            // Leaky decay so brief inter-syllable dips don't block genuine interruptions
-            bargeInFramesRef.current = Math.max(0, bargeInFramesRef.current - 1);
+            bargeInFramesRef.current = 0;
           }
           return;
         }
