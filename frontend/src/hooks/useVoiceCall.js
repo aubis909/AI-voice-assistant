@@ -338,10 +338,10 @@ export function useVoiceCall({ onOrdersUpdated, onCallEnded }) {
         const now = Date.now();
         const currentStatus = statusRef.current;
 
-        // Maintain ~300ms pre-roll buffer
+        // Maintain ~850ms pre-roll buffer so barge-in captures the full start of an interruption
         const frameCopy = new Float32Array(input);
         preRollChunksRef.current.push(frameCopy);
-        if (preRollChunksRef.current.length > 4) {
+        if (preRollChunksRef.current.length > 10) {
           preRollChunksRef.current.shift();
         }
 
