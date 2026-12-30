@@ -214,6 +214,36 @@ async def run_agent_turn(
                 reply_text = re.sub(r"[*_`#]", "", reply_text).strip()
             if not reply_text:
                 reply_text = "I'm here and listening. Could you please repeat that so I can help you right away?"
+
+            # Hard locked-language script guard (0 extra tokens unless the model disobeys the manager's locked language)
+            if active_lang in ("English", "Hinglish") and re.search(r"[\u0900-\u097F]", reply_text):
+                target_label = "natural English" if active_lang == "English" else "natural Hinglish using ONLY Roman/Latin letters (no Devanagari)"
+                fix_data = await _chat_completion(
+                    messages=[
+                        {"role": "system", "content": f"Rewrite the assistant reply into {target_label}. Keep the exact same meaning, numbers, and policy stance. Output ONLY the spoken reply."},
+                        {"role": "user", "content": reply_text},
+                    ],
+                    tools=None,
+                    temperature=0.2,
+                    max_tokens=512,
+                )
+                fixed = re.sub(r"[*_`#]", "", (fix_data["choices"][0]["message"].get("content") or "").strip())
+                if fixed:
+                    reply_text = fixed
+            elif active_lang == "Marathi" and re.search(r"\b(है|हूँ|हैं|कृपया बताएं|आपका|आपकी)\b", reply_text):
+                fix_data = await _chat_completion(
+                    messages=[
+                        {"role": "system", "content": "Rewrite the assistant reply into natural conversational Marathi (मराठी, Devanagari script). Keep the exact same meaning, numbers, and policy stance. Output ONLY the spoken reply."},
+                        {"role": "user", "content": reply_text},
+                    ],
+                    tools=None,
+                    temperature=0.2,
+                    max_tokens=512,
+                )
+                fixed = re.sub(r"[*_`#]", "", (fix_data["choices"][0]["message"].get("content") or "").strip())
+                if fixed:
+                    reply_text = fixed
+
             conversation_messages.append({"role": "assistant", "content": reply_text})
             return reply_text, combined_effects
 

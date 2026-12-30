@@ -80,6 +80,21 @@ async def _call_whisper(
     payload = resp.json()
     text = (payload.get("text") or "").strip()
     detected_lang = (payload.get("language") or "unknown").strip().lower()
+
+    # Drop pure background noise / non-speech segments before they waste LLM tokens or clutter chat
+    segments = payload.get("segments") or []
+    if segments and all(float(s.get("no_speech_prob", 0.0)) > 0.72 for s in segments):
+        return "", detected_lang
+
+    # Drop accidental Whisper prompt echoes on noisy/silent clips
+    low_clean = text.lower().strip(" .,!?")
+    if (
+        low_clean in HALLUCINATION_PHRASES
+        or low_clean.startswith("aura skincare, ord-101")
+        or "customers speak order ids" in low_clean
+    ):
+        return "", detected_lang
+
     return text, detected_lang
 
 
