@@ -1,3 +1,4 @@
+import re
 import httpx
 from typing import Tuple
 
@@ -36,9 +37,9 @@ ALLOWED_WHISPER_LANGS = {
     "english", "en",
     "hindi", "hi",
     "marathi", "mr",
-    "urdu", "ur",
     "unknown", "",
 }
+ARABIC_URDU_RE = re.compile(r"[\u0600-\u06FF]")
 
 
 async def _call_whisper(
@@ -114,8 +115,15 @@ async def transcribe_audio(
 
     text, detected_lang = await _call_whisper(audio_bytes, filename, mime_type, lang_code)
 
-    # Reject European/unsupported language hallucinations on Indian code-switched speech
-    if lang_code is None and detected_lang not in ALLOWED_WHISPER_LANGS:
+    # Spoken Hindi is often misclassified by Whisper as Urdu (Arabic script); re-run as Hindi (Devanagari).
+    # Other unsupported foreign languages (Icelandic, German, etc.) retry as English.
+    if lang_code is None and (detected_lang in ("urdu", "ur") or ARABIC_URDU_RE.search(text)):
+        print(
+            f"[STT] Whisper returned Urdu/Arabic script ('{detected_lang}'); retrying with language='hi'...",
+            flush=True,
+        )
+        text, detected_lang = await _call_whisper(audio_bytes, filename, mime_type, "hi")
+    elif lang_code is None and detected_lang not in ALLOWED_WHISPER_LANGS:
         print(
             f"[STT] Whisper detected unsupported language '{detected_lang}'; retrying with language='en'...",
             flush=True,
